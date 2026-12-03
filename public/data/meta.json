@@ -1,0 +1,270 @@
+{
+ "years": [
+  2000,
+  2001,
+  2002,
+  2003,
+  2004,
+  2005,
+  2006,
+  2007,
+  2008,
+  2009,
+  2010,
+  2011,
+  2012,
+  2013,
+  2014,
+  2015,
+  2016,
+  2017,
+  2018,
+  2019,
+  2020,
+  2021,
+  2022,
+  2023,
+  2024,
+  2025,
+  2026
+ ],
+ "season": {
+  "startMonth": 1,
+  "endMonth": 3
+ },
+ "cloudRule": "Scenes < 60% cloud; QA_PIXEL cloud, cloud shadow, dilated cloud and cirrus masked; saturated pixels removed",
+ "composite": "median of per-scene indices",
+ "harmonisedToOLI": true,
+ "edgeBufferM": -30,
+ "lowQualityThreshold": 0.7,
+ "collection": [
+  "LANDSAT/LT05/C02/T1_L2",
+  "LANDSAT/LE07/C02/T1_L2",
+  "LANDSAT/LC08/C02/T1_L2",
+  "LANDSAT/LC09/C02/T1_L2"
+ ],
+ "palette": [
+  "#8C510A",
+  "#D8B365",
+  "#F6E8C3",
+  "#C7E9C0",
+  "#74C476",
+  "#238B45",
+  "#00441B"
+ ],
+ "domain": {
+  "NDVI": [
+   -0.1,
+   0.9
+  ],
+  "SAVI": [
+   -0.1,
+   1.0
+  ]
+ },
+ "vectors": {
+  "urlTemplate": "data/index_vectors/{index}/{year}.geojson",
+  "classes": {
+   "NDVI": [
+    {
+     "c": 0,
+     "min": -0.1,
+     "max": 0.0429,
+     "color": "#8C510A"
+    },
+    {
+     "c": 1,
+     "min": 0.0429,
+     "max": 0.1857,
+     "color": "#D8B365"
+    },
+    {
+     "c": 2,
+     "min": 0.1857,
+     "max": 0.3286,
+     "color": "#F6E8C3"
+    },
+    {
+     "c": 3,
+     "min": 0.3286,
+     "max": 0.4714,
+     "color": "#C7E9C0"
+    },
+    {
+     "c": 4,
+     "min": 0.4714,
+     "max": 0.6143,
+     "color": "#74C476"
+    },
+    {
+     "c": 5,
+     "min": 0.6143,
+     "max": 0.7571,
+     "color": "#238B45"
+    },
+    {
+     "c": 6,
+     "min": 0.7571,
+     "max": 0.9,
+     "color": "#00441B"
+    }
+   ],
+   "SAVI": [
+    {
+     "c": 0,
+     "min": -0.1,
+     "max": 0.0571,
+     "color": "#8C510A"
+    },
+    {
+     "c": 1,
+     "min": 0.0571,
+     "max": 0.2143,
+     "color": "#D8B365"
+    },
+    {
+     "c": 2,
+     "min": 0.2143,
+     "max": 0.3714,
+     "color": "#F6E8C3"
+    },
+    {
+     "c": 3,
+     "min": 0.3714,
+     "max": 0.5286,
+     "color": "#C7E9C0"
+    },
+    {
+     "c": 4,
+     "min": 0.5286,
+     "max": 0.6857,
+     "color": "#74C476"
+    },
+    {
+     "c": 5,
+     "min": 0.6857,
+     "max": 0.8429,
+     "color": "#238B45"
+    },
+    {
+     "c": 6,
+     "min": 0.8429,
+     "max": 1.0,
+     "color": "#00441B"
+    }
+   ]
+  },
+  "analysisScaleM": 30,
+  "contextScaleM": 60,
+  "available": [
+   "NDVI:2000",
+   "NDVI:2001",
+   "NDVI:2002",
+   "NDVI:2003",
+   "NDVI:2004",
+   "NDVI:2005",
+   "NDVI:2006",
+   "NDVI:2007",
+   "NDVI:2008",
+   "NDVI:2009",
+   "NDVI:2010",
+   "NDVI:2011",
+   "NDVI:2012",
+   "NDVI:2013",
+   "NDVI:2014",
+   "NDVI:2015",
+   "NDVI:2016",
+   "NDVI:2017",
+   "NDVI:2018",
+   "NDVI:2019",
+   "NDVI:2020",
+   "NDVI:2021",
+   "NDVI:2022",
+   "NDVI:2023",
+   "NDVI:2024",
+   "NDVI:2025",
+   "NDVI:2026",
+   "SAVI:2000",
+   "SAVI:2001",
+   "SAVI:2002",
+   "SAVI:2003",
+   "SAVI:2004",
+   "SAVI:2005",
+   "SAVI:2006",
+   "SAVI:2007",
+   "SAVI:2008",
+   "SAVI:2009",
+   "SAVI:2010",
+   "SAVI:2011",
+   "SAVI:2012",
+   "SAVI:2013",
+   "SAVI:2014",
+   "SAVI:2015",
+   "SAVI:2016",
+   "SAVI:2017",
+   "SAVI:2018",
+   "SAVI:2019",
+   "SAVI:2020",
+   "SAVI:2021",
+   "SAVI:2022",
+   "SAVI:2023",
+   "SAVI:2024",
+   "SAVI:2025",
+   "SAVI:2026"
+  ],
+  "layers": {
+   "NDVI:2026": {
+    "polygons": 3896,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 1815.2
+   },
+   "SAVI:2026": {
+    "polygons": 2230,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 1337.6
+   }
+  },
+  "minPolygonPixels": 2,
+  "note": "Classified vector polygons, not raster tiles: statistics are computed at 30 m, zone detail is cut at 30 m and the surrounding study area at 60 m for file size."
+ },
+ "rehabYearInferred": {
+  "bumamani": null,
+  "central_dune": 2025,
+  "north_dune": null,
+  "south_dune": 2024,
+  "south_dune_west": 2025
+ },
+ "rehabRule": "First year after a zone's NDVI minimum whose value stays at least 0.1 above that minimum for 2 consecutive good-quality years; null when no such year exists yet",
+ "baseline": {
+  "years": [
+   2000,
+   2012
+  ],
+  "note": "Each mined zone's own pre-mining mean over good-quality years in this window. The dune blocks were never closed-canopy forest, so a ratio against the reference forests understates recovery; the baseline ratio measures a zone against what it was before it was mined.",
+  "means": {
+   "bumamani": {
+    "NDVI": 0.454129,
+    "SAVI": 0.266249
+   },
+   "central_dune": {
+    "NDVI": 0.585381,
+    "SAVI": 0.351244
+   },
+   "north_dune": {
+    "NDVI": 0.481784,
+    "SAVI": 0.2935
+   },
+   "south_dune": {
+    "NDVI": 0.586079,
+    "SAVI": 0.349039
+   },
+   "south_dune_west": {
+    "NDVI": 0.603184,
+    "SAVI": 0.371748
+   }
+  }
+ },
+ "generatedAt": "2026-12-03T09:45:32+00:00"
+}

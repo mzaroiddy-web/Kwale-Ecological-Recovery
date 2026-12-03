@@ -1,0 +1,24 @@
+{
+  "name": "kwale-dune-recovery-monitor",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Front end for NDVI/SAVI vegetation recovery monitoring at the Base Titanium mineral sands mine, Kwale, Kenya.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@observablehq/plot": "^0.6.17",
+    "leaflet": "^1.9.4"
+  },
+  "devDependencies": {
+    "@types/leaflet": "^1.9.12",
+    "typescript": "^5.6.3",
+    "vite": "^5.4.11",
+    "vitest": "^2.1.8"
+  }
+}

@@ -1,0 +1,160 @@
+/**
+ * All onboarding copy lives here, so the wording can be edited without
+ * touching any component.
+ *
+ * IMPORTANT: bump ONBOARDING_VERSION whenever this content changes. The
+ * version is part of the localStorage key, so raising it shows the welcome
+ * window again to people who had already dismissed the old one.
+ */
+
+import { STUDY } from '../config/app';
+
+/** Part of the localStorage key: kwale.onboarding.v<N>. */
+export const ONBOARDING_VERSION = 1;
+
+export const STORAGE_KEY = `kwale.onboarding.v${ONBOARDING_VERSION}`;
+
+export interface WelcomePage {
+  title: string;
+  /** Rendered as paragraphs. */
+  paragraphs?: string[];
+  /** Rendered as a list, below the paragraphs. */
+  bullets?: string[];
+}
+
+export const WELCOME_PAGES: WelcomePage[] = [
+  {
+    title: 'Kwale Dune Recovery Monitor',
+    paragraphs: [
+      'This app tracks how vegetation has recovered on the mineral sands dunes mined by ' +
+        'Base Titanium in Kwale County, Kenya. It compares the mined areas with two nearby ' +
+        'natural forests, using satellite imagery from 2000 to today.',
+      `It supports a ${STUDY.institution} research study on post-mining ecological recovery, ` +
+        `by ${STUDY.author}.`,
+    ],
+  },
+  {
+    title: "What you're looking at",
+    bullets: [
+      'NDVI and SAVI: two satellite measures of vegetation greenness, from about 0 (bare sand) ' +
+        'to about 0.9 (dense forest). SAVI corrects for bright sandy soil, which suits the dunes.',
+      'Each year shows the dry season (January–March), when rain has the least effect, as a ' +
+        'median of all clear Landsat images (30 m pixels).',
+      'Zones: 5 mined areas (Central Dune, South Dune, South Dune western block, Bumamani, ' +
+        'North Dune) and 2 reference forests (Gongoni Forest Reserve and Buda (Mafisini) Forest).',
+    ],
+  },
+  {
+    title: 'How to read it',
+    bullets: [
+      "Recovery vs forest: a mined zone's value divided by the forests' value in the same year. " +
+        '1.0 means forest-level greenness.',
+      'Recovery vs own baseline: compared with the same zone before mining (2000–2012). The ' +
+        'dunes were not forest before mining, so this is often the fairer test.',
+      "Rehabilitation years marked 'inferred' are estimated from the imagery, not from company " +
+        'records.',
+      'Years with less than 70% clear pixels are flagged as low data quality. Treat them with ' +
+        'caution.',
+      'The data refreshes automatically each month. Zone boundaries were digitised from a ' +
+        'Base Titanium operations map (2024). This app is independent and not affiliated with ' +
+        'Base Titanium.',
+    ],
+  },
+];
+
+export const WELCOME_LABELS = {
+  back: 'Back',
+  next: 'Next',
+  skip: 'Skip',
+  dontShow: "Don't show this again",
+  takeTour: 'Take the tour',
+  startExploring: 'Start exploring',
+  close: 'Close',
+  dialogLabel: 'Welcome to the Kwale Dune Recovery Monitor',
+  pageLabel: (current: number, total: number) => `Page ${current} of ${total}`,
+} as const;
+
+export interface TourStep {
+  id: string;
+  /** CSS selector for the element to highlight. */
+  anchor: string;
+  title: string;
+  body: string;
+  /**
+   * Skip silently when the anchor is missing or not visible, rather than
+   * failing. The data-quality flag only exists on a flagged year.
+   */
+  optional?: boolean;
+}
+
+export const TOUR_STEPS: TourStep[] = [
+  {
+    id: 'index',
+    anchor: '[data-tour="index"]',
+    title: 'Index',
+    body: 'Switch between NDVI and SAVI.',
+  },
+  {
+    id: 'year',
+    anchor: '[data-tour="year"]',
+    title: 'Year',
+    body: 'Pick a year. Use the arrows or the slider; the map and charts follow.',
+  },
+  {
+    id: 'quality',
+    anchor: '[data-tour="quality"]',
+    title: 'Data quality',
+    body: 'This appears when a year had too few clear pixels.',
+    optional: true,
+  },
+  {
+    id: 'compare',
+    anchor: '[data-tour="compare"]',
+    title: 'Compare',
+    body: 'Tick this to see two years side by side; the maps move together.',
+  },
+  {
+    id: 'zones',
+    anchor: '[data-tour="zones"]',
+    title: 'Zones',
+    body:
+      'Click a zone to zoom to it and highlight it in the charts. Mined zones show their ' +
+      'estimated rehabilitation year.',
+  },
+  {
+    id: 'map',
+    anchor: '[data-tour="map"]',
+    title: 'Map',
+    body:
+      'Green = more vegetation, brown = bare or sparse. Use Light / Imagery to change the ' +
+      'background, and click a zone for its values.',
+  },
+  {
+    id: 'tabs',
+    anchor: '[data-tour="tabs"]',
+    title: 'Trends, Recovery, Data',
+    body:
+      'Trends shows greenness over time; Recovery shows the two recovery measures; Data lets ' +
+      'you download everything as CSV.',
+  },
+  {
+    id: 'methods',
+    anchor: '[data-tour="methods"]',
+    title: 'Methods',
+    body:
+      'Full details of the data, cloud masking and formulas are here. Reopen this guide ' +
+      'anytime with the Guide button.',
+  },
+];
+
+export const TOUR_LABELS = {
+  back: 'Back',
+  next: 'Next',
+  end: 'End tour',
+  done: 'Done',
+  dialogLabel: 'Guided tour',
+  stepLabel: (current: number, total: number) => `${current} of ${total}`,
+} as const;
+
+/** Header button that reopens the welcome window. */
+export const GUIDE_BUTTON_LABEL = 'Guide';

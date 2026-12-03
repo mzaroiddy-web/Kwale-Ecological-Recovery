@@ -1,0 +1,161 @@
+/**
+ * Shape of the application state, and its initial value.
+ */
+
+import { DEFAULT_YEAR, YEAR_START, YEARS } from '../config/app';
+import type {
+  IndexName,
+  IndexSurface,
+  MetaResponse,
+  Scene,
+  StatRow,
+  TileResponse,
+} from '../services/IndexService';
+
+export type AsyncStatus = 'idle' | 'loading' | 'ready' | 'error';
+export type TileStatus = AsyncStatus | 'unavailable';
+export type BasemapId = 'light' | 'imagery';
+export type TabId = 'trends' | 'recovery' | 'data';
+
+export interface TileState {
+  status: TileStatus;
+  tile: TileResponse | null;
+  error: string | null;
+}
+
+/** The classified vector index layer standing in for a raster. */
+export interface SurfaceState {
+  status: TileStatus;
+  surface: IndexSurface | null;
+  error: string | null;
+}
+
+/** Zone attributes as delivered in zones.geojson. */
+export interface ZoneFeatureInfo {
+  zoneId: string;
+  name: string;
+  type: 'mined' | 'reference';
+  rehabYear: number | null;
+  areaHa: number | null;
+}
+
+export interface AppState {
+  // ---- user selections -------------------------------------------------
+  /**
+   * Analysis years. Seeded from src/config/app.ts and replaced by meta.years as
+   * soon as the engine's meta.json loads, so a newly processed season appears
+   * without a code change.
+   */
+  years: number[];
+  index: IndexName;
+  year: number;
+  compare: boolean;
+  compareYear: number;
+  selectedZoneId: string | null;
+  basemap: BasemapId;
+  /** Index raster opacity, 0-1. */
+  rasterOpacity: number;
+  tab: TabId;
+  /** Zones hidden from the charts; shared by the panel and the enlarged view. */
+  hiddenZoneIds: Set<string>;
+  /** Zone the pointer is over, or the selected zone: dims the others. */
+  hoveredZoneId: string | null;
+  methodsOpen: boolean;
+  infoCardOpen: boolean;
+
+  // ---- study design ----------------------------------------------------
+  meta: MetaResponse | null;
+  metaStatus: AsyncStatus;
+  metaError: string | null;
+
+  // ---- zone boundaries -------------------------------------------------
+  zoneFeatures: ZoneFeatureInfo[];
+  geoStatus: AsyncStatus;
+  geoError: string | null;
+
+  // ---- statistics ------------------------------------------------------
+  /** Rows for the selected year. */
+  statsRows: StatRow[];
+  statsStatus: AsyncStatus;
+  statsError: string | null;
+  /** Rows for the compare year (compare mode only). */
+  compareStatsRows: StatRow[];
+  compareStatsStatus: AsyncStatus;
+
+  /** Rows for every year of the selected index. */
+  seriesRows: StatRow[];
+  seriesStatus: AsyncStatus;
+  seriesError: string | null;
+
+  // ---- raster tiles (API contract) -------------------------------------
+  tilePrimary: TileState;
+  tileCompare: TileState;
+
+  // ---- vector index surface (Earth Engine static output) ---------------
+  surfacePrimary: SurfaceState;
+  surfaceCompare: SurfaceState;
+  /** Draw the index surface at all? Users may want the basemap bare. */
+  surfaceVisible: boolean;
+
+  // ---- scenes ----------------------------------------------------------
+  scenes: Record<number, Scene[]>;
+  scenesStatus: AsyncStatus;
+  scenesError: string | null;
+
+  // ---- provenance ------------------------------------------------------
+  isSample: boolean;
+  sourceLabel: string;
+}
+
+export const idleTile: TileState = { status: 'idle', tile: null, error: null };
+export const idleSurface: SurfaceState = { status: 'idle', surface: null, error: null };
+
+export function initialAppState(isSample: boolean, sourceLabel: string): AppState {
+  return {
+    years: [...YEARS],
+    index: 'NDVI',
+    year: DEFAULT_YEAR,
+    compare: false,
+    compareYear: YEARS.includes(YEAR_START) ? YEAR_START : YEARS[0],
+    selectedZoneId: null,
+    basemap: 'light',
+    rasterOpacity: 0.85,
+    tab: 'trends',
+    hiddenZoneIds: new Set<string>(),
+    hoveredZoneId: null,
+    methodsOpen: false,
+    infoCardOpen: false,
+
+    meta: null,
+    metaStatus: 'idle',
+    metaError: null,
+
+    zoneFeatures: [],
+    geoStatus: 'idle',
+    geoError: null,
+
+    statsRows: [],
+    statsStatus: 'idle',
+    statsError: null,
+    compareStatsRows: [],
+    compareStatsStatus: 'idle',
+
+    seriesRows: [],
+    seriesStatus: 'idle',
+    seriesError: null,
+
+    tilePrimary: idleTile,
+    tileCompare: idleTile,
+
+    surfacePrimary: idleSurface,
+    surfaceCompare: idleSurface,
+    surfaceVisible: true,
+
+    scenes: {},
+    scenesStatus: 'idle',
+    scenesError: null,
+
+    isSample,
+    sourceLabel,
+  };
+}

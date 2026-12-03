@@ -1,0 +1,112 @@
+/**
+ * Application-wide configuration.
+ * Everything tunable about the study design lives here so that the backend,
+ * the Earth Engine script and this front end can be kept in step.
+ */
+
+export type DataSource = 'static' | 'mock' | 'api';
+
+/** First and last year of the analysis. Change here only. */
+export const YEAR_START = 2000;
+export const YEAR_END = 2025;
+
+/** All analysis years, ascending. */
+export const YEARS: number[] = Array.from(
+  { length: YEAR_END - YEAR_START + 1 },
+  (_, i) => YEAR_START + i,
+);
+
+/** Default year shown on first load (most recent). */
+export const DEFAULT_YEAR = YEAR_END;
+
+/** Dry-season window used for compositing (1-based months, inclusive). */
+export const SEASON = { startMonth: 1, endMonth: 3 } as const;
+
+/** Assumed start of mining disturbance; used by the mock generator only. */
+export const MINING_START_YEAR = 2013;
+
+/** Valid-pixel fraction below which a record is flagged "low data quality". */
+export const LOW_QUALITY_THRESHOLD = 0.7;
+
+/**
+ * Which service implementation to use. One line to switch.
+ *  - "static": the JSON the Earth Engine workflow commits into public/data
+ *    (what the deployed site uses);
+ *  - "mock": deterministic synthetic sample data, for UI work offline;
+ *  - "api": a live backend implementing docs/api-contract.md.
+ */
+export const DATA_SOURCE: DataSource =
+  (import.meta.env?.VITE_DATA_SOURCE as DataSource) ?? 'static';
+
+/** Base URL of the backend API. Never contains credentials. */
+export const API_BASE_URL: string =
+  (import.meta.env?.VITE_API_BASE_URL as string) ?? 'http://localhost:8080';
+
+/** Request timeout for the real API, in milliseconds. */
+export const API_TIMEOUT_MS = 30_000;
+
+/** Study-area GeoJSON files, served from /public/data. */
+export const DATA_FILES = {
+  studyArea: 'data/study_area.geojson',
+  miningLease: 'data/mining_lease.geojson',
+  zones: 'data/zones.geojson',
+  water: 'data/water.geojson',
+  /** Tailings storage facility: display only, never analysed. */
+  tsf: 'data/tsf.geojson',
+  /** Kenya and Kwale outlines for the report's locator inset. */
+  locator: 'data/kenya_locator.geojson',
+} as const;
+
+/** Files the Earth Engine workflow writes, read by StaticIndexService. */
+export const STATIC_FILES = {
+  meta: 'data/meta.json',
+  stats: 'data/stats.json',
+  scenes: 'data/scenes.json',
+} as const;
+
+/** Provenance of each boundary layer, shown in the methods drawer. */
+export const LAYER_SOURCES = {
+  miningLease: 'Base Titanium operations map (2024), digitised by the author',
+  studyArea: 'Author-defined analysis extent',
+  zones: 'Author-digitised dune blocks and gazetted forest reserves',
+  water: 'Author-digitised surface water bodies',
+  tsf: 'Base Titanium operations map (2024), digitised by the author',
+} as const;
+
+/** Map view defaults (study-area centroid, WGS84). */
+export const MAP_DEFAULT_CENTER: [number, number] = [-4.4047, 39.4467];
+export const MAP_DEFAULT_ZOOM = 11;
+
+/**
+ * Study attribution, shown in the welcome window.
+ *
+ * TO CONFIRM: both values are placeholders pending the author's confirmation.
+ */
+export const STUDY = {
+  author: 'Iddy Katana Nzaro',
+  institution: 'University of Nairobi',
+  /** Flip to true once the author has confirmed the two values above. */
+  confirmed: false,
+} as const;
+
+/** Credits shown in the Leaflet attribution control for every view. */
+export const DATA_CREDIT =
+  'Landsat data: USGS, processed in Google Earth Engine';
+
+/** Human-readable month abbreviations for the season label. */
+export const MONTH_ABBR = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+] as const;
+
+export function seasonLabel(year: number): string {
+  const a = MONTH_ABBR[SEASON.startMonth - 1];
+  const b = MONTH_ABBR[SEASON.endMonth - 1];
+  return `${a}–${b} ${year}`;
+}
+
+export function seasonWindowLabel(): string {
+  const a = MONTH_ABBR[SEASON.startMonth - 1];
+  const b = MONTH_ABBR[SEASON.endMonth - 1];
+  return `${a}–${b}`;
+}

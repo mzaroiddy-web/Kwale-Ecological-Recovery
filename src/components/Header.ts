@@ -1,0 +1,134 @@
+/**
+ * Header: title, subtitle with the analysis period, data-source tag, the
+ * SAMPLE DATA badge while the mock service is active, and the methods link.
+ */
+
+import { YEAR_END, YEAR_START, seasonWindowLabel } from '../config/app';
+import type { AppController } from '../state/controller';
+import { GUIDE_BUTTON_LABEL } from '../content/onboarding';
+import { OPEN_GUIDE_EVENT } from './Onboarding';
+import { OPEN_REPORT_EVENT } from './ReportBuilder';
+import { el } from '../ui/dom';
+
+export function Header(controller: AppController): HTMLElement {
+  const state = controller.state;
+
+  const methodsButton = el('button', {
+    type: 'button',
+    'aria-expanded': 'false',
+    'aria-controls': 'methods-drawer',
+    'data-tour': 'methods',
+    text: 'Methods',
+  });
+  methodsButton.addEventListener('click', () => controller.toggleMethods());
+
+  const reportButton = el('button', {
+    type: 'button',
+    'data-tour': 'report',
+    text: 'Report',
+    title: 'Build a printable recovery report',
+  });
+  reportButton.addEventListener('click', () => {
+    window.dispatchEvent(
+      new CustomEvent(OPEN_REPORT_EVENT, { detail: { trigger: reportButton } }),
+    );
+  });
+
+  const guideButton = el('button', {
+    type: 'button',
+    'data-tour': 'guide',
+    text: GUIDE_BUTTON_LABEL,
+    title: 'What this app shows, and a short guided tour',
+  });
+  // Decoupled on purpose: the header does not need to know the onboarding exists.
+  guideButton.addEventListener('click', () => {
+    // Carry the trigger so focus can return here, even when the click was
+    // programmatic and never moved focus.
+    window.dispatchEvent(new CustomEvent(OPEN_GUIDE_EVENT, { detail: { trigger: guideButton } }));
+  });
+
+  const sourceTag = el('span', {
+    class: 'tag',
+    text: state.sourceLabel,
+    title: 'Where the index statistics come from',
+  });
+
+  const updated = el('span', {
+    class: 'tag',
+    title: 'When the Earth Engine workflow last refreshed the data',
+  });
+  updated.hidden = true;
+
+  const badge = el('span', {
+    class: 'badge-sample',
+    text: 'Sample data',
+    title: 'Synthetic values from the mock service: not measurements',
+  });
+  badge.hidden = !state.isSample;
+
+  const subtitle = el('p', { class: 'header-subtitle' });
+
+  const setSubtitle = () => {
+    const years = controller.state.years;
+    const first = years[0] ?? YEAR_START;
+    const last = years[years.length - 1] ?? YEAR_END;
+    subtitle.textContent =
+      `NDVI / SAVI from Landsat, ${first}–${last} · dry season (${seasonWindowLabel()})`;
+  };
+  setSubtitle();
+
+  const header = el('header', { class: 'app-header' }, [
+    el('div', { class: 'header-inner' }, [
+      el('div', {}, [
+        el('h1', { class: 'header-title', text: 'Kwale Dune Recovery Monitor' }),
+        subtitle,
+      ]),
+      el('div', { class: 'header-meta' }, [
+        badge,
+        sourceTag,
+        updated,
+        reportButton,
+        guideButton,
+        methodsButton,
+      ]),
+    ]),
+  ]);
+
+  controller.store.watch((s) => s.years, setSubtitle);
+
+  controller.store.watch(
+    (s) => s.methodsOpen,
+    (open) => methodsButton.setAttribute('aria-expanded', String(open)),
+  );
+
+  controller.store.watch(
+    (s) => s.sourceLabel,
+    (label) => {
+      sourceTag.textContent = label;
+    },
+  );
+
+  controller.store.watch(
+    (s) => s.isSample,
+    (isSample) => {
+      badge.hidden = !isSample;
+    },
+  );
+
+  controller.store.watch(
+    (s) => s.meta,
+    (meta) => {
+      const stamp = meta?.generatedAt;
+      if (!stamp) {
+        updated.hidden = true;
+        return;
+      }
+      const when = new Date(stamp);
+      updated.hidden = false;
+      updated.textContent = `Last updated ${Number.isNaN(when.getTime()) ? stamp : when.toISOString().slice(0, 10)}`;
+      updated.title = `Earth Engine run of ${stamp}`;
+    },
+  );
+
+  return header;
+}

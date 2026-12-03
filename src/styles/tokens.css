@@ -1,0 +1,108 @@
+/* ==========================================================================
+   Design tokens. Simple, scientific, no frills.
+   Every colour, space, type and shape value used anywhere is declared here.
+   ========================================================================== */
+
+:root {
+  /* ---- colour: surfaces and text ---------------------------------------- */
+  --paper: #fafaf7;
+  --surface: #ffffff;
+  --ink: #1a1a1a;
+  --muted: #5f5f5a;
+  --rule: #d9d9d4;
+  --accent: #1f4e79;
+  /* Accent at low alpha, for focus halos and selected rows. */
+  --accent-soft: rgba(31, 78, 121, 0.08);
+  --accent-ink: #ffffff;
+
+  /* Status colours, kept muted and AA-contrast on paper. */
+  --warn: #8a5a00;
+  --warn-soft: #fdf3e0;
+  --error: #9b2226;
+  --error-soft: #fcefef;
+  --ok: #1f6b3a;
+
+  /* ---- colour: zones (Okabe-Ito, colour-blind safe) --------------------- */
+  --zone-mined-1: #d55e00; /* vermillion */
+  --zone-mined-2: #e69f00; /* orange */
+  --zone-mined-3: #cc79a7; /* reddish purple */
+  --zone-mined-4: #f0e442; /* yellow */
+  --zone-reference-1: #009e73; /* bluish green */
+  --zone-reference-2: #0072b2; /* blue */
+
+  /* ---- colour: index ramp (brown to green) ----------------------------- */
+  --ramp-0: #8c510a;
+  --ramp-1: #d8b365;
+  --ramp-2: #f6e8c3;
+  --ramp-3: #c7e9c0;
+  --ramp-4: #74c476;
+  --ramp-5: #238b45;
+  --ramp-6: #00441b;
+
+  /* ---- colour: map furniture ------------------------------------------- */
+  --water: #7a9bb5;
+  --water-fill: rgba(122, 155, 181, 0.35);
+  --boundary: #3d3d38;
+
+  /* ---- type ------------------------------------------------------------ */
+  --font-sans: 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
+
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-base: 14px;
+  --text-md: 15px;
+  --text-lg: 18px;
+  --text-xl: 22px;
+
+  --leading-tight: 1.25;
+  --leading-normal: 1.5;
+
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+
+  /* Letter-spaced uppercase for section labels. */
+  --label-spacing: 0.08em;
+
+  /* ---- spacing: 8px scale --------------------------------------------- */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+
+  /* ---- shape ----------------------------------------------------------- */
+  --radius: 2px;
+  --hairline: 1px;
+  --border: var(--hairline) solid var(--rule);
+  --focus-ring: 2px solid var(--accent);
+  --focus-offset: 2px;
+
+  /* ---- layout ---------------------------------------------------------- */
+  --rail-width: 288px;
+  --panel-width: 420px;
+  --header-height: 72px;
+
+  /* ---- motion (respecting prefers-reduced-motion below) ---------------- */
+  --duration: 120ms;
+  --easing: ease-out;
+}
+
+/* No animation for anyone who asked not to have it. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration: 0ms;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}

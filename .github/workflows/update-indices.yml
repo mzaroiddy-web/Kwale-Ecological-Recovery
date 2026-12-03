@@ -1,0 +1,85 @@
+name: Update indices
+
+# Monthly refresh of the Earth Engine derived data, plus manual runs.
+# Authentication is Workload Identity Federation: no service-account JSON key
+# is stored in this repository.
+
+on:
+  schedule:
+    # 03:00 UTC on the 1st of each month. The Jan-Mar season closes in April,
+    # so the first useful run of a given year is the one on 1 May.
+    - cron: "0 3 1 * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "incremental (latest season only) or full (every year)"
+        type: choice
+        required: true
+        default: incremental
+        options:
+          - incremental
+          - full
+
+permissions:
+  contents: write      # commit refreshed JSON back to the repository
+  id-token: write      # mint the OIDC token federation exchanges for Google creds
+
+concurrency:
+  group: update-indices
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.WIF_PROVIDER }}
+          service_account: ${{ vars.SERVICE_ACCOUNT }}
+
+      - name: Install Earth Engine client
+        run: python -m pip install --upgrade earthengine-api google-auth
+
+      - name: Run the engine
+        env:
+          EE_PROJECT: ${{ vars.EE_PROJECT }}
+        run: python engine/update_indices.py ${{ inputs.mode || 'incremental' }}
+
+      - name: Commit refreshed data
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/data
+          if git diff --quiet --cached; then
+            echo "No change in the derived data; nothing to commit."
+          else
+            git commit -m "data: refresh Earth Engine indices (${{ inputs.mode || 'incremental' }})"
+            git push
+            echo "Committed refreshed data."
+          fi
+
+      - name: Summarise
+        if: always()
+        run: |
+          {
+            echo "### Earth Engine update (${{ inputs.mode || 'incremental' }})"
+            if [ -f public/data/meta.json ]; then
+              python - <<'PY'
+          import json
+          m = json.load(open("public/data/meta.json", encoding="utf-8"))
+          print(f"- generated: `{m['generatedAt']}`")
+          print(f"- years: {m['years'][0]}-{m['years'][-1]}")
+          print(f"- inferred rehab years: `{m['rehabYearInferred']}`")
+          print(f"- vector layers written: {len(m['vectors']['available'])}")
+          PY
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

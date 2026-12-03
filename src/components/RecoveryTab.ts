@@ -1,0 +1,179 @@
+/**
+ * "Recovery" tab — Fig. 2 plus the Sen's slope table.
+ */
+
+import { MINING_START_YEAR } from '../config/app';
+import { baselineSpec, recoverySpec } from '../charts/specs';
+import { createChartFrame } from './ChartFrame';
+import type { AppController } from '../state/controller';
+import {
+  minedZones,
+  ratiosForYear,
+  slopeTable,
+  type SlopeRow,
+} from '../state/selectors';
+import { formatRatio, formatSlope, formatYear } from '../utils/format';
+import { el, replace, swatch } from '../ui/dom';
+
+export function RecoveryTab(controller: AppController): {
+  element: HTMLElement;
+  render: () => void;
+} {
+  const figure = createChartFrame(controller, recoverySpec(controller));
+
+  const baselineFigure = createChartFrame(controller, baselineSpec(controller));
+
+  const comparisonHost = el('div', { class: 'table-scroll' });
+  const tableHost = el('div', { class: 'table-scroll' });
+
+  const renderTable = () => {
+    const rows = slopeTable(controller.state);
+    if (rows.length === 0) {
+      replace(tableHost, [
+        el('p', {
+          class: 'empty-state',
+          text: 'No mined zone boundary is available, so no trend can be estimated.',
+        }),
+      ]);
+      return;
+    }
+    replace(tableHost, [slopeTableElement(rows, controller)]);
+  };
+
+  const renderComparison = () => {
+    const state = controller.state;
+    const zones = minedZones(state);
+    if (zones.length === 0) {
+      replace(comparisonHost, []);
+      return;
+    }
+
+    const body = el('tbody');
+    for (const zone of zones) {
+      const { reference, baseline } = ratiosForYear(state, zone.id, state.year);
+      const tr = el('tr', {
+        class: state.selectedZoneId === zone.id ? 'is-selected' : '',
+      });
+      tr.append(
+        el('td', {}, [swatch(zone.color), zone.name]),
+        el('td', { class: 'numeric', text: formatRatio(reference) }),
+        el('td', { class: 'numeric', text: formatRatio(baseline) }),
+      );
+      body.appendChild(tr);
+    }
+
+    replace(comparisonHost, [
+      el('table', {}, [
+        el('thead', {}, [
+          el('tr', {}, [
+            el('th', { scope: 'col', text: 'Zone' }),
+            el('th', { scope: 'col', class: 'numeric', text: 'vs forest' }),
+            el('th', { scope: 'col', class: 'numeric', text: 'vs baseline' }),
+          ]),
+        ]),
+        body,
+        el('caption', {
+          text:
+            `Both recovery measures for ${state.index} in ${state.year}. ` +
+            '"vs forest" is Fig. 2, against the reference forests; "vs baseline" is Fig. 3, ' +
+            'against the zone’s own pre-mining mean. A zone can sit well below 1.0 ' +
+            'against the forests while being at or near 1.0 against its own baseline.',
+        }),
+      ]),
+    ]);
+  };
+
+  const render = () => {
+    figure.render();
+    baselineFigure.render();
+    renderComparison();
+    renderTable();
+  };
+
+  const element = el('div', { class: 'tab-panel' }, [
+    figure.element,
+    baselineFigure.element,
+    el('div', { class: 'figure' }, [
+      el('span', { class: 'label', text: 'Both measures, selected year' }),
+      comparisonHost,
+    ]),
+    el('div', { class: 'figure' }, [
+      el('span', { class: 'label', text: "Sen's slope since rehabilitation" }),
+      tableHost,
+    ]),
+  ]);
+
+  return { element, render };
+}
+
+const SINCE_MARK: Record<SlopeRow['sinceSource'], string> = {
+  recorded: '',
+  inferred: '≈',   // approximately: inferred from the imagery
+  undetected: '',
+  assumed: '*',
+};
+
+function slopeTableElement(rows: SlopeRow[], controller: AppController): HTMLElement {
+  const anyInferred = rows.some((row) => row.sinceSource === 'inferred');
+  const anyUndetected = rows.some((row) => row.sinceSource === 'undetected');
+  const anyAssumed = rows.some((row) => row.sinceSource === 'assumed');
+  const index = controller.state.index;
+
+  const body = el('tbody');
+  for (const row of rows) {
+    const tr = el('tr', {
+      class: controller.state.selectedZoneId === row.zoneId ? 'is-selected' : '',
+    });
+    tr.append(
+      el('td', {}, [swatch(row.color), row.zoneName]),
+      el('td', {
+        class: 'numeric',
+        text:
+          row.sinceSource === 'undetected'
+            ? `${formatYear(row.sinceYear)}†`
+            : `${SINCE_MARK[row.sinceSource]}${formatYear(row.sinceYear)}`,
+        title:
+          row.sinceSource === 'inferred'
+            ? 'Inferred from the imagery: first year of sustained recovery'
+            : row.sinceSource === 'undetected'
+              ? 'No sustained recovery detected yet; the trend runs from the assumed mining start'
+              : row.sinceSource === 'assumed'
+              ? 'No recorded or inferred year; the assumed mining start is used'
+              : 'Recorded in zones.geojson',
+      }),
+      el('td', { class: 'numeric', text: formatSlope(row.slope) }),
+      el('td', { class: 'numeric', text: String(row.n) }),
+    );
+    body.appendChild(tr);
+  }
+
+  const table = el('table', {}, [
+    el('thead', {}, [
+      el('tr', {}, [
+        el('th', { scope: 'col', text: 'Zone' }),
+        el('th', { scope: 'col', class: 'numeric', text: 'Since' }),
+        el('th', { scope: 'col', class: 'numeric', text: `Δ ${index} / yr` }),
+        el('th', { scope: 'col', class: 'numeric', text: 'n' }),
+      ]),
+    ]),
+    body,
+    el('caption', {
+      text:
+        `Sen's slope of mean ${index} per year, computed from each zone's rehabilitation year onwards; ` +
+        'n is the number of years with valid data.' +
+        (anyInferred
+          ? ' ≈ marks a start year inferred from the imagery (the first year of sustained' +
+            ' recovery) because zones.geojson records no rehabilitation year.'
+          : '') +
+        (anyUndetected
+          ? ` † no sustained recovery detected yet, so the trend runs from the assumed` +
+            ` mining start (${MINING_START_YEAR}) and is a disturbance trend, not a recovery rate.`
+          : '') +
+        (anyAssumed
+          ? ` * no recorded or inferred year, so the assumed mining start (${MINING_START_YEAR}) is used.`
+          : ''),
+    }),
+  ]);
+
+  return table;
+}

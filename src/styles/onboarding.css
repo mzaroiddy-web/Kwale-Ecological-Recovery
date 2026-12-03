@@ -1,0 +1,256 @@
+/* ==========================================================================
+   Welcome window and guided tour.
+   Same vocabulary as the rest of the app: hairline rules, 2px radius, no
+   shadows, no gradients, the single accent for interactive state.
+   ========================================================================== */
+
+/* ---- welcome window ----------------------------------------------------- */
+
+.onb-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  background: rgba(26, 26, 26, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-4);
+}
+
+.onb-dialog {
+  background: var(--surface);
+  border: var(--hairline) solid var(--ink);
+  border-radius: var(--radius);
+  width: min(560px, 100%);
+  max-height: min(90vh, 720px);
+  overflow-y: auto;
+  padding: var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.onb-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+  border-bottom: var(--hairline) solid var(--ink);
+  padding-bottom: var(--space-3);
+}
+
+.onb-title {
+  font-size: var(--text-xl);
+  letter-spacing: -0.01em;
+}
+
+.onb-skip {
+  flex: none;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  padding: var(--space-1) var(--space-2);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.onb-skip:hover {
+  color: var(--accent);
+  border-color: transparent;
+}
+
+.onb-body {
+  font-size: var(--text-md);
+  line-height: var(--leading-normal);
+  min-height: 11em;
+}
+
+.onb-list {
+  margin: 0;
+  padding-left: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.onb-list li {
+  padding-left: var(--space-1);
+}
+
+.onb-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+  border-top: var(--border);
+  padding-top: var(--space-3);
+}
+
+.onb-foot-secondary {
+  border-top: 0;
+  padding-top: 0;
+  margin-top: calc(-1 * var(--space-2));
+}
+
+.onb-actions {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+
+.onb-dots {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.onb-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: var(--hairline) solid var(--muted);
+}
+
+.onb-dot.is-current {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+/* ---- guided tour -------------------------------------------------------- */
+
+.tour-root[hidden] {
+  display: none;
+}
+
+/*
+ * Catches every click while the tour runs, so stepping through it can never
+ * change the year, the index or the selected zone.
+ */
+.tour-blocker {
+  position: fixed;
+  inset: 0;
+  z-index: 2100;
+}
+
+/*
+ * The dimming and the cutout are one element: a transparent box with an
+ * enormous outward shadow. No SVG mask, and the highlighted element stays
+ * crisp because nothing is painted over it.
+ */
+.tour-cutout {
+  position: fixed;
+  z-index: 2110;
+  border-radius: var(--radius);
+  border: var(--hairline) solid var(--accent);
+  box-shadow: 0 0 0 9999px rgba(26, 26, 26, 0.45);
+  pointer-events: none;
+  transition: top var(--duration) var(--easing), left var(--duration) var(--easing),
+    width var(--duration) var(--easing), height var(--duration) var(--easing);
+}
+
+.tour-callout {
+  position: fixed;
+  z-index: 2120;
+  width: min(320px, calc(100vw - 2 * var(--space-4)));
+  background: var(--surface);
+  border: var(--hairline) solid var(--ink);
+  border-radius: var(--radius);
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.tour-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.tour-step {
+  /* Reads as "6 of 7": not a section label, so no uppercasing. */
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+
+.tour-end {
+  border: 0;
+  background: none;
+  color: var(--muted);
+  padding: var(--space-1) var(--space-2);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.tour-end:hover {
+  color: var(--accent);
+  border-color: transparent;
+}
+
+.tour-title {
+  font-size: var(--text-md);
+}
+
+.tour-body {
+  font-size: var(--text-sm);
+  color: var(--ink);
+  margin: 0;
+}
+
+.tour-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+}
+
+/* ---- phone: the window becomes a full-screen sheet ---------------------- */
+
+@media (max-width: 599px) {
+  .onb-backdrop {
+    padding: 0;
+    align-items: stretch;
+  }
+
+  .onb-dialog {
+    width: 100%;
+    max-height: 100%;
+    min-height: 100%;
+    border: 0;
+    border-radius: 0;
+    padding: var(--space-4);
+  }
+
+  /* Let the text take the space it needs and keep the controls at the
+     bottom of the sheet, where a thumb reaches them. */
+  .onb-body {
+    min-height: 0;
+    flex: 1 1 auto;
+  }
+
+  .onb-foot {
+    margin-top: auto;
+  }
+
+  .onb-actions {
+    width: 100%;
+  }
+
+  .onb-actions button {
+    flex: 1 1 auto;
+  }
+
+  /* Keep the callout clear of the screen edges on a small display. */
+  .tour-callout {
+    width: calc(100vw - 2 * var(--space-3));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tour-cutout {
+    transition: none;
+  }
+}

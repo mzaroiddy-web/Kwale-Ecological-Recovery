@@ -1,0 +1,197 @@
+/**
+ * Reads the JSON the Earth Engine workflow commits into public/data.
+ *
+ * This is what the deployed site uses. There is no server: engine/update_indices.py
+ * runs monthly in GitHub Actions, writes meta.json, stats.json, scenes.json and the
+ * classified vector index layers, and commits them. The front end just fetches files,
+ * so the site stays static and free to host.
+ *
+ * Files are fetched once and cached for the session; they only change when a new
+ * build is deployed.
+ */
+
+import { STATIC_FILES } from '../config/app';
+import {
+  IndexServiceError,
+  type IndexName,
+  type IndexService,
+  type IndexSurface,
+  type MetaResponse,
+  type Scene,
+  type ScenesResponse,
+  type StatRow,
+  type StatsResponse,
+  type TileResponse,
+} from './IndexService';
+
+/** stats.json row shape, as the engine writes it. */
+interface EngineStatRow {
+  zoneId: string;
+  zoneType: string | null;
+  year: number;
+  index: string;
+  mean: number | null;
+  sd: number | null;
+  validPixels: number;
+  totalPixels: number;
+  nScenes: number;
+}
+
+type ScenesFile = Record<string, Scene[]>;
+
+function assetUrl(path: string): string {
+  const base = import.meta.env?.BASE_URL ?? '/';
+  return `${base.replace(/\/+$/, '')}/${path}`;
+}
+
+async function fetchJson<T>(path: string, what: string): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(assetUrl(path));
+  } catch (err) {
+    throw new IndexServiceError(
+      'STATIC_FETCH_FAILED',
+      `Could not load ${what} (${path}): ${err instanceof Error ? err.message : 'network error'}`,
+    );
+  }
+  if (!response.ok) {
+    throw new IndexServiceError(
+      response.status === 404 ? 'STATIC_NOT_FOUND' : 'STATIC_HTTP_ERROR',
+      response.status === 404
+        ? `${what} has not been generated yet (${path} returned 404). Run the "Update indices" workflow, or set VITE_DATA_SOURCE=mock to work offline.`
+        : `Could not load ${what} (${path}): HTTP ${response.status}`,
+      response.status,
+    );
+  }
+  try {
+    return (await response.json()) as T;
+  } catch {
+    throw new IndexServiceError('STATIC_PARSE_ERROR', `${what} (${path}) is not valid JSON`);
+  }
+}
+
+export class StaticIndexService implements IndexService {
+  readonly isSample = false;
+  readonly sourceLabel = 'Landsat C2 L2 via Earth Engine';
+
+  private metaCache: Promise<MetaResponse> | null = null;
+  private statsCache: Promise<StatRow[]> | null = null;
+  private scenesCache: Promise<ScenesFile> | null = null;
+  private readonly surfaceCache = new Map<string, Promise<IndexSurface | null>>();
+
+  getMeta(): Promise<MetaResponse> {
+    this.metaCache ??= fetchJson<MetaResponse>(STATIC_FILES.meta, 'meta.json').catch((err) => {
+      this.metaCache = null;
+      throw err;
+    });
+    return this.metaCache;
+  }
+
+  private allRows(): Promise<StatRow[]> {
+    this.statsCache ??= fetchJson<{ rows: EngineStatRow[] }>(STATIC_FILES.stats, 'stats.json')
+      .then((file) =>
+        (file.rows ?? []).map((row) => ({
+          zoneId: row.zoneId,
+          year: row.year,
+          index: row.index as IndexName,
+          mean: row.mean,
+          sd: row.sd,
+          validPixels: row.validPixels,
+          totalPixels: row.totalPixels,
+        })),
+      )
+      .catch((err) => {
+        this.statsCache = null;
+        throw err;
+      });
+    return this.statsCache;
+  }
+
+  private allScenes(): Promise<ScenesFile> {
+    this.scenesCache ??= fetchJson<ScenesFile>(STATIC_FILES.scenes, 'scenes.json').catch((err) => {
+      this.scenesCache = null;
+      throw err;
+    });
+    return this.scenesCache;
+  }
+
+  async getStats(index: IndexName, year: number): Promise<StatsResponse> {
+    const rows = await this.allRows();
+    return { rows: rows.filter((row) => row.index === index && row.year === year) };
+  }
+
+  async getSeries(index: IndexName): Promise<StatsResponse> {
+    const rows = await this.allRows();
+    return { rows: rows.filter((row) => row.index === index) };
+  }
+
+  async getScenes(year: number): Promise<ScenesResponse> {
+    const scenes = await this.allScenes();
+    return { scenes: scenes[String(year)] ?? [] };
+  }
+
+  /** There is no tile server; the index is served as vector polygons instead. */
+  async getTiles(): Promise<TileResponse | null> {
+    return null;
+  }
+
+  /**
+   * One classified vector layer per index-year. A missing file is not an error:
+   * `full` mode writes every year while `incremental` writes only the latest, so
+   * older years legitimately have no surface and the map says so.
+   */
+  getSurface(index: IndexName, year: number): Promise<IndexSurface | null> {
+    const key = `${index}:${year}`;
+    const hit = this.surfaceCache.get(key);
+    if (hit) return hit;
+
+    const promise = this.loadSurface(index, year).catch((err) => {
+      this.surfaceCache.delete(key);
+      throw err;
+    });
+    this.surfaceCache.set(key, promise);
+    return promise;
+  }
+
+  private async loadSurface(index: IndexName, year: number): Promise<IndexSurface | null> {
+    const meta = await this.getMeta();
+    const vectors = meta.vectors;
+    if (!vectors?.urlTemplate) return null;
+
+    // The last run records what it wrote; skip the request when the year is absent.
+    if (vectors.available?.length && !vectors.available.includes(`${index}:${year}`)) {
+      return null;
+    }
+
+    const path = vectors.urlTemplate
+      .replace('{index}', index)
+      .replace('{year}', String(year));
+
+    let response: Response;
+    try {
+      response = await fetch(assetUrl(path));
+    } catch {
+      return null; // offline or blocked: fall back to the notice, not an error banner
+    }
+    if (response.status === 404) return null;
+    if (!response.ok) {
+      throw new IndexServiceError(
+        'SURFACE_HTTP_ERROR',
+        `Index layer ${index} ${year} failed to load: HTTP ${response.status}`,
+        response.status,
+      );
+    }
+
+    const geojson = (await response.json()) as { features?: unknown[] };
+    const features = Array.isArray(geojson.features) ? geojson.features : [];
+    if (features.length === 0) return null;
+
+    return {
+      index,
+      year,
+      geojson,
+      classes: vectors.classes?.[index] ?? [],
+      featureCount: features.length,
+    };
+  }
+}
