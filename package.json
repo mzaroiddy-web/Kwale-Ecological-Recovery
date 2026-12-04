@@ -1,9 +1,9 @@
 {
-  "name": "kwale-dune-recovery-monitor",
+  "name": "kwale-ecological-recovery",
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Front end for NDVI/SAVI vegetation recovery monitoring at the Base Titanium mineral sands mine, Kwale, Kenya.",
+  "description": "Kwale Ecological Recovery — NDVI, SAVI, Land Surface Temperature (LST), and CHIRPS rainfall anomaly monitoring across rehabilitated mineral sands dunes and reference forests in Kwale, Kenya.",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
