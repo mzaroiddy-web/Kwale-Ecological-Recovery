@@ -33,6 +33,7 @@ export function Header(controller: AppController): HTMLElement {
       new CustomEvent(OPEN_REPORT_EVENT, { detail: { trigger: reportButton } }),
     );
   });
+  export const OPEN_FORECAST_EVENT = 'kwale:open-forecast';
 
   const guideButton = el('button', {
     type: 'button',
