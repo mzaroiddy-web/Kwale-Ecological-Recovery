@@ -14,6 +14,7 @@ import './styles/hub.css';
 
 import { AnalysisPanel } from './components/AnalysisPanel';
 import { ControlRail } from './components/ControlRail';
+import { createForecastPanel } from './components/forecastPanel';
 import { Header } from './components/Header';
 import { MapRegion } from './components/MapRegion';
 import { MethodsDrawer } from './components/MethodsDrawer';
@@ -23,7 +24,7 @@ import { IndexKey } from './config/indices';
 import { createIndexService } from './services';
 import { loadChirpsData } from './services/chirps';
 import { AppController } from './state/controller';
-import { renderHubNav, HubTab } from './ui/HubNav';
+import { HubTab, renderHubNav } from './ui/HubNav';
 import { HubView } from './ui/HubView';
 
 function mount(): void {
@@ -31,6 +32,11 @@ function mount(): void {
   if (!root) throw new Error('#app container is missing from index.html');
 
   const controller = new AppController(createIndexService());
+
+  const setControllerIndex = (index: IndexKey): void => {
+    const ctrl = controller as unknown as { setIndex?: (i: IndexKey) => void };
+    if (typeof ctrl.setIndex === 'function') ctrl.setIndex(index);
+  };
 
   // 1. Top Hub Navigation
   const navHost = document.createElement('div');
@@ -52,7 +58,21 @@ function mount(): void {
     AnalysisPanel(controller),
   );
 
-  root.append(navHost, hubSection, dashboardShell);
+  // 4. Forecast View (2027–2035, all parameters)
+  const forecastPanel = createForecastPanel({
+    onSelectIndex: (index) => setControllerIndex(index as IndexKey),
+  });
+  forecastPanel.el.id = 'forecastView';
+  forecastPanel.el.classList.add('view-hidden');
+
+  const subscribable = controller as unknown as {
+    subscribe?: (fn: (s: typeof controller.state) => void) => void;
+  };
+  if (typeof subscribable.subscribe === 'function') {
+    subscribable.subscribe((state) => forecastPanel.update(state));
+  }
+
+  root.append(navHost, hubSection, dashboardShell, forecastPanel.el);
 
   // Overlays remain siblings of .app so print styles don't hide the report.
   const reportBuilder = createReportBuilder(controller);
@@ -69,7 +89,6 @@ function mount(): void {
     });
 
     if (tab === 'report') {
-      // Open your existing report builder overlay
       if ('open' in reportBuilder && typeof reportBuilder.open === 'function') {
         reportBuilder.open();
       } else {
@@ -78,22 +97,27 @@ function mount(): void {
       return;
     }
 
+    hubSection.classList.toggle('view-hidden', tab !== 'hub');
+    dashboardShell.classList.toggle(
+      'view-hidden',
+      tab === 'hub' || tab === 'forecast',
+    );
+    forecastPanel.el.classList.toggle('view-hidden', tab !== 'forecast');
+
     if (tab === 'hub') {
       document.body.setAttribute('data-param', 'hub');
-      hubSection.classList.remove('view-hidden');
-      dashboardShell.classList.add('view-hidden');
+      return;
+    }
+
+    if (tab === 'forecast') {
+      document.body.setAttribute('data-param', 'forecast');
+      forecastPanel.update(controller.state);
       return;
     }
 
     // Switch to NDVI / SAVI / LST / CHIRPS dashboard
     document.body.setAttribute('data-param', tab.toLowerCase());
-    hubSection.classList.add('view-hidden');
-    dashboardShell.classList.remove('view-hidden');
-
-    // Update controller index (cast until controller state type includes LST & CHIRPS)
-    if (typeof (controller as unknown as { setIndex?: (i: IndexKey) => void }).setIndex === 'function') {
-      (controller as unknown as { setIndex: (i: IndexKey) => void }).setIndex(tab);
-    }
+    setControllerIndex(tab);
 
     // Force MapLibre to recalculate canvas dimensions after unhiding #dashboardView
     requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
