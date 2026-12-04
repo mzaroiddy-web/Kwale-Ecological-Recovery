@@ -11,18 +11,19 @@ import './styles/leaflet.css';
 import './styles/onboarding.css';
 import './styles/report.css';
 import './styles/hub.css';
+import './styles/forecast.css';
 
 import { AnalysisPanel } from './components/AnalysisPanel';
 import { ControlRail } from './components/ControlRail';
 import { createForecastPanel } from './components/forecastPanel';
-import { Header } from './components/Header';
+import { Header, OPEN_FORECAST_EVENT } from './components/Header';
 import { MapRegion } from './components/MapRegion';
 import { MethodsDrawer } from './components/MethodsDrawer';
 import { createOnboarding } from './components/Onboarding';
 import { createReportBuilder } from './components/ReportBuilder';
-import { IndexKey } from './config/indices';
 import { createIndexService } from './services';
 import { loadChirpsData } from './services/chirps';
+import type { IndexName } from './services/IndexService';
 import { AppController } from './state/controller';
 import { HubTab, renderHubNav } from './ui/HubNav';
 import { HubView } from './ui/HubView';
@@ -33,21 +34,16 @@ function mount(): void {
 
   const controller = new AppController(createIndexService());
 
-  const setControllerIndex = (index: IndexKey): void => {
-    const ctrl = controller as unknown as { setIndex?: (i: IndexKey) => void };
-    if (typeof ctrl.setIndex === 'function') ctrl.setIndex(index);
-  };
-
   // 1. Top Hub Navigation
   const navHost = document.createElement('div');
   navHost.id = 'hubNav';
 
-  // 2. Hub Landing View (4-parameter portal cards + CHIRPS/summary overview)
+  // 2. Hub Landing View
   const hubSection = HubView({
     onLaunch: (tab) => switchTab(tab),
   });
 
-  // 3. Existing Dashboard Shell (Header + ControlRail + MapRegion + AnalysisPanel)
+  // 3. Dashboard Shell
   const dashboardShell = document.createElement('div');
   dashboardShell.id = 'dashboardView';
   dashboardShell.className = 'dashboard-shell view-hidden';
@@ -59,18 +55,7 @@ function mount(): void {
   );
 
   // 4. Forecast View (2027–2035, all parameters)
-  const forecastPanel = createForecastPanel({
-    onSelectIndex: (index) => setControllerIndex(index as IndexKey),
-  });
-  forecastPanel.el.id = 'forecastView';
-  forecastPanel.el.classList.add('view-hidden');
-
-  const subscribable = controller as unknown as {
-    subscribe?: (fn: (s: typeof controller.state) => void) => void;
-  };
-  if (typeof subscribable.subscribe === 'function') {
-    subscribable.subscribe((state) => forecastPanel.update(state));
-  }
+  const forecastPanel = createForecastPanel(controller);
 
   root.append(navHost, hubSection, dashboardShell, forecastPanel.el);
 
@@ -83,7 +68,6 @@ function mount(): void {
   );
 
   function switchTab(tab: HubTab): void {
-    // Sync active state on top nav buttons
     navHost.querySelectorAll('.nav-tab').forEach((el) => {
       el.classList.toggle('active', el.getAttribute('data-tab') === tab);
     });
@@ -91,8 +75,6 @@ function mount(): void {
     if (tab === 'report') {
       if ('open' in reportBuilder && typeof reportBuilder.open === 'function') {
         reportBuilder.open();
-      } else {
-        controller.setReportOpen?.(true);
       }
       return;
     }
@@ -111,28 +93,24 @@ function mount(): void {
 
     if (tab === 'forecast') {
       document.body.setAttribute('data-param', 'forecast');
-      forecastPanel.update(controller.state);
+      forecastPanel.render();
       return;
     }
 
-    // Switch to NDVI / SAVI / LST / CHIRPS dashboard
     document.body.setAttribute('data-param', tab.toLowerCase());
-    setControllerIndex(tab);
-
-    // Force MapLibre to recalculate canvas dimensions after unhiding #dashboardView
+    controller.setIndex(tab as IndexName);
     requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
   }
 
   renderHubNav(navHost, switchTab);
+  window.addEventListener(OPEN_FORECAST_EVENT, () => switchTab('forecast'));
 
-  // Escape closes the drawer and the info card from anywhere.
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;
     if (controller.state.methodsOpen) controller.setMethodsOpen(false);
     else if (controller.state.infoCardOpen) controller.closeInfoCard();
   });
 
-  // Load CHIRPS rainfall anomalies alongside the main index service
   void loadChirpsData()
     .then((chirps) => {
       hubSection.dispatchEvent(new CustomEvent('chirps:loaded', { detail: chirps }));
