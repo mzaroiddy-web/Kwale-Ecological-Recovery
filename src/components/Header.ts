@@ -10,6 +10,8 @@ import { OPEN_GUIDE_EVENT } from './Onboarding';
 import { OPEN_REPORT_EVENT } from './ReportBuilder';
 import { el } from '../ui/dom';
 
+export const OPEN_FORECAST_EVENT = 'kwale:open-forecast';
+
 export function Header(controller: AppController): HTMLElement {
   const state = controller.state;
 
@@ -22,6 +24,19 @@ export function Header(controller: AppController): HTMLElement {
   });
   methodsButton.addEventListener('click', () => controller.toggleMethods());
 
+  const forecastButton = el('button', {
+    type: 'button',
+    'data-tour': 'forecast',
+    'aria-pressed': 'false',
+    text: 'Forecast',
+    title: 'Toggle 2027–2035 ecological recovery forecast & climate scenarios',
+  });
+  forecastButton.addEventListener('click', () => {
+    window.dispatchEvent(
+      new CustomEvent(OPEN_FORECAST_EVENT, { detail: { trigger: forecastButton } }),
+    );
+  });
+
   const reportButton = el('button', {
     type: 'button',
     'data-tour': 'report',
@@ -33,7 +48,6 @@ export function Header(controller: AppController): HTMLElement {
       new CustomEvent(OPEN_REPORT_EVENT, { detail: { trigger: reportButton } }),
     );
   });
-  export const OPEN_FORECAST_EVENT = 'kwale:open-forecast';
 
   const guideButton = el('button', {
     type: 'button',
@@ -41,10 +55,7 @@ export function Header(controller: AppController): HTMLElement {
     text: GUIDE_BUTTON_LABEL,
     title: 'What this app shows, and a short guided tour',
   });
-  // Decoupled on purpose: the header does not need to know the onboarding exists.
   guideButton.addEventListener('click', () => {
-    // Carry the trigger so focus can return here, even when the click was
-    // programmatic and never moved focus.
     window.dispatchEvent(new CustomEvent(OPEN_GUIDE_EVENT, { detail: { trigger: guideButton } }));
   });
 
@@ -88,6 +99,7 @@ export function Header(controller: AppController): HTMLElement {
         badge,
         sourceTag,
         updated,
+        forecastButton,
         reportButton,
         guideButton,
         methodsButton,
