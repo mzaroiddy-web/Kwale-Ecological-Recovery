@@ -19,8 +19,8 @@ export function sensSlope(
   for (let i = 0; i < n; i += 1) {
     const x = years[i];
     const y = values[i];
-    if (x === null || x === undefined || Number.isNaN(x)) continue;
-    if (y === null || y === undefined || Number.isNaN(y)) continue;
+    if (x === null || x === undefined || !Number.isFinite(x)) continue;
+    if (y === null || y === undefined || !Number.isFinite(y)) continue;
     xs.push(x);
     ys.push(y);
   }
@@ -41,6 +41,7 @@ export function sensSlope(
 }
 
 export function median(values: number[]): number {
+  if (values.length === 0) return NaN;
   const sorted = [...values].sort((a, b) => a - b);
   const mid = Math.floor(sorted.length / 2);
   return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
