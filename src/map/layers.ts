@@ -4,11 +4,41 @@
 
 import L from 'leaflet';
 import type { GeoJsonObject } from 'geojson';
-import type { SurfaceClass } from '../services/IndexService';
+import type { ExpressionSpecification } from 'maplibre-gl';
+import type { IndexName, SurfaceClass } from '../services/IndexService';
 import type { GeoBundle, ZoneCollection } from '../services/geoData';
 import type { ZoneView } from '../state/selectors';
 
 const HATCH_ID = 'water-hatch';
+
+export const DEFAULT_PALETTES: Record<'NDVI' | 'SAVI' | 'LST', string[]> = {
+  NDVI: ['#8C510A', '#D8B365', '#F6E8C3', '#C7E9C0', '#74C476', '#238B45', '#00441B'],
+  SAVI: ['#8C510A', '#D8B365', '#F6E8C3', '#C7E9C0', '#74C476', '#238B45', '#00441B'],
+  LST: ['#2B83BA', '#67A9CF', '#ABDDA4', '#FEE08B', '#FDAE61', '#F46D43', '#D73027'],
+};
+
+/**
+ * Builds a MapLibre `match` expression mapping each polygon's class `c` (0–6)
+ * to its hex color. Uses `surface.classes` from meta.json when available.
+ */
+export function buildSurfaceColorExpression(
+  index: IndexName,
+  classes?: SurfaceClass[],
+): ExpressionSpecification {
+  const expr: unknown[] = ['match', ['get', 'c']];
+
+  if (classes?.length) {
+    for (const cls of classes) {
+      expr.push(cls.c, cls.color);
+    }
+  } else {
+    const palette = index === 'LST' ? DEFAULT_PALETTES.LST : DEFAULT_PALETTES.NDVI;
+    palette.forEach((hex, i) => expr.push(i, hex));
+  }
+
+  expr.push('rgba(0,0,0,0)');
+  return expr as ExpressionSpecification;
+}
 
 /**
  * One hidden SVG holds the hatch pattern. Leaflet paths live in the same
@@ -109,18 +139,19 @@ export function createTsfLayer(bundle: GeoBundle): L.GeoJSON | null {
  * meet seamlessly and the layer reads as a raster. `interactive: false` is the
  * point: clicks pass straight through to the zone polygons underneath, so the
  * zone info card keeps working over the shading.
- *
- * Rendered to canvas, not SVG. A layer runs to several thousand polygons, and
- * that many SVG paths locks the main thread long enough that the whole map
- * appears blank while the browser builds them. Canvas draws them in one pass,
- * and nothing is lost because the layer is non-interactive by design.
  */
 export function createSurfaceLayer(
   geojson: unknown,
   classes: SurfaceClass[],
   opacity: number,
+  index: IndexName = 'NDVI',
 ): L.GeoJSON {
-  const colorByClass = new Map(classes.map((c) => [c.c, c.color]));
+  const fallbackPalette = index === 'LST' ? DEFAULT_PALETTES.LST : DEFAULT_PALETTES.NDVI;
+  const colorByClass = new Map(
+    classes.length
+      ? classes.map((c) => [c.c, c.color])
+      : fallbackPalette.map((hex, i) => [i, hex]),
+  );
   const renderer = L.canvas({ pane: 'surfacePane', padding: 0.5 });
 
   return L.geoJSON(geojson as GeoJsonObject, {
@@ -128,10 +159,11 @@ export function createSurfaceLayer(
     interactive: false,
     style: (feature) => {
       const cls = Number(feature?.properties?.c ?? 0);
+      const fallbackColor = index === 'LST' ? '#FEE08B' : '#F6E8C3';
       return {
         renderer,
-        color: colorByClass.get(cls) ?? '#F6E8C3',
-        fillColor: colorByClass.get(cls) ?? '#F6E8C3',
+        color: colorByClass.get(cls) ?? fallbackColor,
+        fillColor: colorByClass.get(cls) ?? fallbackColor,
         fillOpacity: opacity,
         // A hairline stroke in the same colour hides the anti-aliasing seams
         // between neighbouring polygons without reading as an outline.
