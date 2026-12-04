@@ -2,15 +2,9 @@
  * The report's full cartographic map page.
  *
  * Everything is SVG drawn from same-origin data: the classified index surface,
- * the GeoJSON outlines and a bundled locator. Nothing is captured from Leaflet
+ * the GeoJSON outlines and a bundled locator. Nothing is captured from WebGL
  * and no remote tile is fetched, so the page prints sharp and carries no
  * third-party tile licence into a thesis figure.
- *
- * Note on the index layer: the brief describes cropping a year's overlay PNG
- * using meta.overlays. This project has no overlay PNGs — Cloud Storage was
- * unavailable, so the engine publishes the index as classified vector
- * polygons. Those are clipped to the extent here instead, which meets the same
- * requirement and prints better.
  */
 
 import { MAP_PANEL_TEXT } from '../content/report';
@@ -28,6 +22,7 @@ import {
 } from './cartography';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
+let clipSeq = 0;
 
 export interface MapPanelInput {
   /** Panel heading, e.g. the year. */
@@ -92,8 +87,8 @@ function projectorFor(
 ): Projector {
   const x0 = mercatorX(bounds.west);
   const y0 = mercatorY(bounds.south);
-  const spanX = mercatorX(bounds.east) - x0;
-  const spanY = mercatorY(bounds.north) - y0;
+  const spanX = mercatorX(bounds.east) - x0 || 1e-6;
+  const spanY = mercatorY(bounds.north) - y0 || 1e-6;
   const scaleX = width / spanX;
   const scaleY = height / spanY;
   return (lng, lat) => [
@@ -169,13 +164,15 @@ function featureCentroid(
     const polygons =
       geometry.type === 'Polygon'
         ? [geometry.coordinates as number[][][]]
-        : (geometry.coordinates as number[][][][]);
+        : geometry.type === 'MultiPolygon'
+          ? (geometry.coordinates as number[][][][])
+          : [];
     for (const polygon of polygons) {
       const ring = polygon[0];
-      if (ring && (!best || ring.length > best.length)) best = ring;
+      if (ring && ring.length > 0 && (!best || ring.length > best.length)) best = ring;
     }
   }
-  if (!best) return null;
+  if (!best || best.length === 0) return null;
 
   let sx = 0;
   let sy = 0;
@@ -214,7 +211,6 @@ function placeLabels(
     let y = candidate.y;
     let moved = false;
 
-    // Step down until this label clears the ones already placed.
     for (let attempt = 0; attempt < 24; attempt += 1) {
       const overlaps = placed.some(
         (other) =>
@@ -255,7 +251,8 @@ function drawPanel(
   const project = projectorFor(bounds, x, y, width, height);
   const group = svgEl('g');
 
-  const clipId = `clip-${Math.random().toString(36).slice(2, 9)}`;
+  clipSeq += 1;
+  const clipId = `map-panel-clip-${clipSeq}`;
   const clip = svgEl('clipPath', { id: clipId });
   clip.appendChild(svgEl('rect', { x, y, width, height }));
   group.appendChild(clip);
@@ -352,7 +349,6 @@ function drawPanel(
     group.appendChild(
       svgEl('line', { x1: px, y1: y + height, x2: px, y2: y + height + 4, stroke: '#1A1A1A', 'stroke-width': 0.8 }),
     );
-    // Anchor the end labels inward, or the outermost one is cut by the page.
     const anchor = px > x + width - 26 ? 'end' : px < x + 26 ? 'start' : 'middle';
     group.appendChild(
       text(formatDegreesMinutes(lng, 'lng'), {
@@ -370,14 +366,15 @@ function drawPanel(
     group.appendChild(
       svgEl('line', { x1: x - 4, y1: py, x2: x, y2: py, stroke: '#1A1A1A', 'stroke-width': 0.8 }),
     );
-    const label = text(formatDegreesMinutes(lat, 'lat'), {
-      x: x - 6,
-      y: py + 3,
-      'text-anchor': 'end',
-      'font-size': 8,
-      fill: '#5F5F5A',
-    });
-    group.appendChild(label);
+    group.appendChild(
+      text(formatDegreesMinutes(lat, 'lat'), {
+        x: x - 6,
+        y: py + 3,
+        'text-anchor': 'end',
+        'font-size': 8,
+        fill: '#5F5F5A',
+      }),
+    );
   }
 
   // ---- zone labels, with leader lines where they had to move ------------
@@ -394,7 +391,6 @@ function drawPanel(
         }),
       );
     }
-    // A halo keeps the text readable over the surface, in colour and in grey.
     const halo = text(label.text, {
       x: label.x,
       y: label.y,
@@ -488,11 +484,18 @@ function drawLegend(
 ): number {
   const g = svgEl('g');
   let cursor = y;
+  const isLst = input.index === 'LST';
 
-  g.appendChild(text(`${input.index} value`, { x, y: cursor, 'font-size': 9, 'font-weight': 600 }));
+  g.appendChild(
+    text(isLst ? 'LST (°C)' : `${input.index} value`, {
+      x,
+      y: cursor,
+      'font-size': 9,
+      'font-weight': 600,
+    }),
+  );
   cursor += 8;
 
-  // Continuous ramp from the palette classes.
   const rampWidth = Math.min(150, width);
   const cellWidth = rampWidth / Math.max(1, input.classes.length);
   input.classes.forEach((cls, i) => {
@@ -506,11 +509,12 @@ function drawLegend(
   cursor += 8;
 
   if (input.classes.length > 0) {
+    const fmtTick = (v: number) => (isLst ? `${v.toFixed(1)} °C` : v.toFixed(2));
     g.appendChild(
-      text(input.classes[0].min.toFixed(2), { x, y: cursor + 9, 'font-size': 7.5, fill: '#5F5F5A' }),
+      text(fmtTick(input.classes[0].min), { x, y: cursor + 9, 'font-size': 7.5, fill: '#5F5F5A' }),
     );
     g.appendChild(
-      text(input.classes[input.classes.length - 1].max.toFixed(2), {
+      text(fmtTick(input.classes[input.classes.length - 1].max), {
         x: x + rampWidth,
         y: cursor + 9,
         'text-anchor': 'end',
@@ -583,7 +587,6 @@ function drawLocator(
   const g = svgEl('g');
   g.appendChild(svgEl('rect', { x, y, width, height, fill: '#FFFFFF', stroke: '#1A1A1A', 'stroke-width': 0.8 }));
 
-  // Kenya's extent, so the inset always frames the country.
   const kenya: LngLatBounds = { west: 33.8, south: -4.9, east: 42.0, north: 5.6 };
   const project = projectorFor(kenya, x + 4, y + 4, width - 8, height - 8);
 
@@ -596,7 +599,6 @@ function drawLocator(
     g.appendChild(svgEl('path', { d: kwale, fill: '#C7E9C0', stroke: '#1A1A1A', 'stroke-width': 0.6 }));
   }
 
-  // The mapped extent, drawn large enough to be visible at country scale.
   const [bx, by] = project(input.bounds.west, input.bounds.north);
   const [bx2, by2] = project(input.bounds.east, input.bounds.south);
   const boxWidth = Math.max(6, bx2 - bx);
@@ -620,14 +622,8 @@ function drawLocator(
 /**
  * Build the whole map page as one SVG, sized for A4 portrait at ~96 dpi less
  * 12 mm margins.
- *
- * Portrait puts the map across the full width with the furniture underneath,
- * rather than in a side column: a 15 km-wide study area is taller than it is
- * wide here, so the map gets the page width and the legend, scale, locator
- * and credits sit below it.
  */
 export function createMapPage(input: MapPageInput): SVGSVGElement {
-  // A4 portrait 210x297 mm, less 12 mm margins, at ~3.78 px/mm.
   const width = 702;
   const height = 1020;
 
@@ -656,15 +652,12 @@ export function createMapPage(input: MapPageInput): SVGSVGElement {
   const panelGap = 12;
   const mapHeight = height - mapTop - bottomPanelHeight - furnitureHeight - 20;
 
-  // Latitude labels hang off the left edge of the frame, so the map needs a
-  // gutter or they are clipped by the page.
   const gutter = 38;
   const rightPad = 8;
   const panelCount = Math.max(1, input.panels.length);
   const panelWidth =
     (width - gutter - rightPad - panelGap * (panelCount - 1)) / panelCount;
 
-  // Both panels share one extent and one scale.
   const fitted = fitAspect(input.bounds, panelWidth / mapHeight);
   const pageInput: MapPageInput = { ...input, bounds: fitted };
 
@@ -682,16 +675,10 @@ export function createMapPage(input: MapPageInput): SVGSVGElement {
 
   // ---- furniture row, under the map -------------------------------------
   const furnitureTop = mapTop + mapHeight + 26;
-
-  // North arrow and scale bar share the left column; the legend starts clear
-  // of the widest bar so its label cannot land on the symbol list.
   const legendX = 230;
   drawNorthArrow(svg, 24, furnitureTop);
   drawScaleBar(svg, fitted, panelWidth, 8, furnitureTop + 72);
-
   drawLegend(svg, pageInput, legendX, furnitureTop + 8, 240);
-
-  // Locator on the right.
   drawLocator(svg, pageInput, width - 190, furnitureTop, 190, 150);
 
   // ---- bottom panel ------------------------------------------------------
@@ -714,7 +701,7 @@ export function createMapPage(input: MapPageInput): SVGSVGElement {
       `Data: ${MAP_PANEL_TEXT.dataSource}`,
       `Composite: ${input.compositePeriod}`,
       `Projection: ${MAP_PANEL_TEXT.projection}`,
-      `Index: ${input.index}`,
+      `Parameter: ${input.index === 'LST' ? 'LST (°C)' : input.index}`,
     ],
     [
       `Zone boundaries: ${MAP_PANEL_TEXT.zoneSource}`,
