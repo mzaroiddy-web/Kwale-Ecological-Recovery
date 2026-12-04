@@ -1,9 +1,10 @@
 /**
- * Left control rail: index, year, compare, zones.
+ * Left control rail: index, year, CHIRPS climate context, compare, zones.
  */
 
 import type { AppController } from '../state/controller';
 import { el } from '../ui/dom';
+import { ChirpsContextCard } from './ChirpsContextCard';
 import { CompareControl } from './CompareControl';
 import { IndexToggle } from './IndexToggle';
 import { YearSelector } from './YearSelector';
@@ -16,6 +17,7 @@ export function ControlRail(controller: AppController): HTMLElement {
     [
       IndexToggle(controller),
       YearSelector(controller),
+      ChirpsContextCard(controller),
       CompareControl(controller),
       ZoneList(controller),
     ],
