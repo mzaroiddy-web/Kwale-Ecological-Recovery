@@ -31,21 +31,37 @@ const FALLBACK_DOMAINS: Record<IndexName, [number, number]> = {
   CHIRPS: [-35, 40],
 };
 
-function domainFor(index: IndexName): [number, number] {
-  return (INDEX_DOMAIN as Partial<Record<IndexName, [number, number]>>)[index]
-    ?? FALLBACK_DOMAINS[index];
+function domainFor(index: IndexName, values: number[]): [number, number] {
+  const base =
+    (INDEX_DOMAIN as Partial<Record<IndexName, [number, number]>>)[index] ??
+    FALLBACK_DOMAINS[index];
+  if (values.length === 0) return base;
+
+  // Keep map colour domains anchored, while expanding chart y-axes if hot bare
+  // sand LST (> 38 °C) or extreme rainfall anomalies exceed the default range.
+  if (index === 'LST') {
+    const lo = Math.min(base[0], Math.floor(Math.min(...values) - 1));
+    const hi = Math.max(base[1], Math.ceil(Math.max(...values) + 1));
+    return [lo, hi];
+  }
+  if (index === 'CHIRPS') {
+    const lo = Math.min(base[0], Math.floor(Math.min(...values) - 5));
+    const hi = Math.max(base[1], Math.ceil(Math.max(...values) + 5));
+    return [lo, hi];
+  }
+  return base;
 }
 
 function formatValue(val: number | null, index: IndexName): string {
-  if (val === null || Number.isNaN(val)) return '—';
+  if (val === null || !Number.isFinite(val)) return '—';
   if (index === 'LST') return `${val.toFixed(1)} °C`;
-  if (index === 'CHIRPS') return `${val >= 0 ? '+' : ''}${val.toFixed(1)}%`;
+  if (index === 'CHIRPS') return `${val > 0 ? '+' : ''}${val.toFixed(1)}%`;
   return formatIndex(val);
 }
 
 function chirpsTrendsChart(input: TrendsChartInput): SVGSVGElement | HTMLElement {
   const { chirpsRows = [], selectedYear, width } = input;
-  const domain = domainFor('CHIRPS');
+  const domain = domainFor('CHIRPS', chirpsRows.map((r) => r.anomalyPct));
 
   return Plot.plot({
     width,
@@ -106,7 +122,10 @@ export function trendsChart(input: TrendsChartInput): SVGSVGElement | HTMLElemen
   }
 
   const { index, points, band, selectedYear, selectedZoneId, width } = input;
-  const domain = domainFor(index);
+  const numericValues = points
+    .map((p) => p.mean)
+    .filter((v): v is number => v !== null && Number.isFinite(v));
+  const domain = domainFor(index, numericValues);
   const minedPoints = points.filter((p) => p.type === 'mined');
   const referencePoints = points.filter((p) => p.type === 'reference');
 
