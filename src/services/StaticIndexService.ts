@@ -2,12 +2,9 @@
  * Reads the JSON the Earth Engine workflow commits into public/data.
  *
  * This is what the deployed site uses. There is no server: engine/update_indices.py
- * runs monthly in GitHub Actions, writes meta.json, stats.json, scenes.json and the
- * classified vector index layers, and commits them. The front end just fetches files,
- * so the site stays static and free to host.
- *
- * Files are fetched once and cached for the session; they only change when a new
- * build is deployed.
+ * runs monthly in GitHub Actions, writes meta.json, stats.json, scenes.json,
+ * chirps.json and the classified vector index layers, and commits them. The front
+ * end just fetches files, so the site stays static and free to host.
  */
 
 import { STATIC_FILES } from '../config/app';
@@ -40,8 +37,9 @@ interface EngineStatRow {
 type ScenesFile = Record<string, Scene[]>;
 
 function assetUrl(path: string): string {
-  const base = import.meta.env?.BASE_URL ?? '/';
-  return `${base.replace(/\/+$/, '')}/${path}`;
+  const base = (import.meta.env?.BASE_URL ?? '/').replace(/\/+$/, '');
+  const clean = path.replace(/^\/+/, '');
+  return `${base}/${clean}`;
 }
 
 async function fetchJson<T>(path: string, what: string): Promise<T> {
@@ -72,12 +70,19 @@ async function fetchJson<T>(path: string, what: string): Promise<T> {
 
 export class StaticIndexService implements IndexService {
   readonly isSample = false;
-  readonly sourceLabel = 'Landsat C2 L2 via Earth Engine';
+  readonly sourceLabel = 'Landsat C2 L2 & CHIRPS via Earth Engine';
 
   private metaCache: Promise<MetaResponse> | null = null;
   private statsCache: Promise<StatRow[]> | null = null;
   private scenesCache: Promise<ScenesFile> | null = null;
   private readonly surfaceCache = new Map<string, Promise<IndexSurface | null>>();
+
+  clearCache(): void {
+    this.metaCache = null;
+    this.statsCache = null;
+    this.scenesCache = null;
+    this.surfaceCache.clear();
+  }
 
   getMeta(): Promise<MetaResponse> {
     this.metaCache ??= fetchJson<MetaResponse>(STATIC_FILES.meta, 'meta.json').catch((err) => {
@@ -137,10 +142,12 @@ export class StaticIndexService implements IndexService {
 
   /**
    * One classified vector layer per index-year. A missing file is not an error:
-   * `full` mode writes every year while `incremental` writes only the latest, so
-   * older years legitimately have no surface and the map says so.
+   * CHIRPS is a study-area rainfall series (no polygon layer), and older years
+   * may not yet have vector layers on disk.
    */
   getSurface(index: IndexName, year: number): Promise<IndexSurface | null> {
+    if (index === 'CHIRPS') return Promise.resolve(null);
+
     const key = `${index}:${year}`;
     const hit = this.surfaceCache.get(key);
     if (hit) return hit;
