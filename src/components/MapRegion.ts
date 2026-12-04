@@ -1,9 +1,9 @@
 /**
- * The map region: one Leaflet map, or two synced maps in compare mode, plus
+ * The map region: one MapLibre GL map, or two synced maps in compare mode, plus
  * the custom controls that sit over them (basemap toggle, legend, raster
  * opacity, status, zone info card).
  *
- * All Leaflet maps are invalidated whenever the region changes size, so panels
+ * All maps are resized whenever the region changes dimensions, so panels
  * opening or compare mode toggling never leaves a map mis-sized.
  */
 
@@ -45,13 +45,21 @@ export function MapRegion(controller: AppController): HTMLElement {
   let compareFrame: HTMLElement | null = null;
   let compareView: MapView | null = null;
   let sync: MapSync | null = null;
-  let observeCompareFrame: ((frame: HTMLElement) => void) | null = null;
+  let observeFrame: ((frame: HTMLElement) => void) | null = null;
+  let unobserveFrame: ((frame: HTMLElement) => void) | null = null;
 
   const primary = new MapView({
     container: primaryFrame,
     cornerLabel: '',
     onZoneClick: (zoneId) => controller.selectZone(zoneId),
   });
+
+  // Honour initial state if anything changed before mount.
+  primary.setBasemap(controller.state.basemap);
+  primary.setRasterOpacity(controller.state.rasterOpacity);
+  primary.setSurfaceVisible(controller.state.surfaceVisible);
+  primary.setTile(controller.state.tilePrimary);
+  primary.setSurface(controller.state.surfacePrimary);
 
   const applyGeo = (view: MapView) => {
     if (geo) view.setGeo(geo, zoneViews(controller.state));
@@ -62,8 +70,11 @@ export function MapRegion(controller: AppController): HTMLElement {
   controller.onGeo((bundle) => {
     geo = bundle;
     applyGeo(primary);
-    if (compareView) applyGeo(compareView);
     primary.setSelectedZone(controller.state.selectedZoneId);
+    if (compareView) {
+      applyGeo(compareView);
+      compareView.setSelectedZone(controller.state.selectedZoneId);
+    }
   });
 
   const openCompare = () => {
@@ -71,11 +82,12 @@ export function MapRegion(controller: AppController): HTMLElement {
     compareFrame = el('div', { class: 'map-frame' });
     pair.appendChild(compareFrame);
     pair.classList.add('is-compare');
-    observeCompareFrame?.(compareFrame);
+    observeFrame?.(compareFrame);
 
     compareView = new MapView({
       container: compareFrame,
       cornerLabel: seasonLabel(controller.state.compareYear),
+      autoFit: false,
       onZoneClick: (zoneId) => controller.selectZone(zoneId),
     });
     applyGeo(compareView);
@@ -97,8 +109,11 @@ export function MapRegion(controller: AppController): HTMLElement {
     sync = null;
     compareView?.destroy();
     compareView = null;
-    compareFrame?.remove();
-    compareFrame = null;
+    if (compareFrame) {
+      unobserveFrame?.(compareFrame);
+      compareFrame.remove();
+      compareFrame = null;
+    }
     pair.classList.remove('is-compare');
     primary.setCornerLabel('');
     invalidateAll();
@@ -109,7 +124,6 @@ export function MapRegion(controller: AppController): HTMLElement {
     requestAnimationFrame(() => {
       primary.invalidate();
       compareView?.invalidate();
-      // Dev-only: a blank map is silent in Leaflet, so say so loudly here.
       if (import.meta.env?.DEV) assertMapHealth('MapRegion');
     });
   }
@@ -195,8 +209,7 @@ export function MapRegion(controller: AppController): HTMLElement {
   );
 
   // Panels opening and closing change the map's size. Watch the frames as well
-  // as the region: if a frame is the thing that starts at zero height, a region
-  // that never changes size would leave the map permanently un-invalidated.
+  // as the region so a zero-height start always recovers once laid out.
   if (typeof ResizeObserver !== 'undefined') {
     const observer = new ResizeObserver(() => {
       primary.invalidate();
@@ -204,20 +217,18 @@ export function MapRegion(controller: AppController): HTMLElement {
     });
     observer.observe(region);
     observer.observe(primaryFrame);
-    observeCompareFrame = (frame: HTMLElement) => observer.observe(frame);
+    observeFrame = (frame: HTMLElement) => observer.observe(frame);
+    unobserveFrame = (frame: HTMLElement) => observer.unobserve(frame);
   }
   window.addEventListener('resize', invalidateAll);
-  // An overlay closing can change what is visible; Leaflet must re-measure.
   window.addEventListener(LAYOUT_CHANGE_EVENT, invalidateAll);
-
-  // Fonts and late stylesheets can change the layout after first paint.
   window.addEventListener('load', invalidateAll, { once: true });
   invalidateAll();
 
   return region;
 }
 
-/** Loading / error / "no raster" messages over the map. */
+/** Loading / error / "no layer" messages over the map. */
 function statusOverlay(controller: AppController) {
   const text = el('span', {});
   const spinner = el('span', { class: 'spinner', 'aria-hidden': 'true' });
@@ -257,16 +268,27 @@ function statusOverlay(controller: AppController) {
       surfaceStates.some((s) => s.status === 'loading') ||
       tileStates.some((t) => t.status === 'loading');
 
-    // Only say the index layer is missing when neither a surface nor a tile
-    // layer arrived; an incremental engine run leaves older years without one.
-    const unavailable =
-      surfaceStates.every((s) => s.status !== 'ready') &&
-      tileStates.every((t) => t.status !== 'ready') &&
-      (surfaceStates.some((s) => s.status === 'unavailable') ||
-        tileStates.some((t) => t.status === 'unavailable'));
+    const missingYears: number[] = [];
+    if (
+      state.surfacePrimary.status === 'unavailable' &&
+      state.tilePrimary.status !== 'ready'
+    ) {
+      missingYears.push(state.year);
+    }
+    if (
+      state.compare &&
+      state.surfaceCompare.status === 'unavailable' &&
+      state.tileCompare.status !== 'ready' &&
+      !missingYears.includes(state.compareYear)
+    ) {
+      missingYears.push(state.compareYear);
+    }
+
+    const isChirps = state.index === 'CHIRPS';
+    const unavailable = !isChirps && missingYears.length > 0;
 
     element.classList.toggle('is-error', Boolean(errorMessage));
-    element.classList.toggle('is-notice', !errorMessage && !loading && unavailable);
+    element.classList.toggle('is-notice', !errorMessage && !loading && (unavailable || isChirps));
 
     if (errorMessage) {
       element.hidden = false;
@@ -284,11 +306,20 @@ function statusOverlay(controller: AppController) {
       return;
     }
 
+    if (isChirps) {
+      element.hidden = false;
+      spinner.hidden = true;
+      retry.hidden = true;
+      text.textContent =
+        'CHIRPS is a study-area annual rainfall series — switch to NDVI, SAVI or LST for a 30 m map layer.';
+      return;
+    }
+
     if (unavailable) {
       element.hidden = false;
       spinner.hidden = true;
       retry.hidden = true;
-      text.textContent = `No index layer for ${state.index} ${state.year} yet — run the engine in full mode to generate it`;
+      text.textContent = `No index layer for ${state.index} ${missingYears.join(' & ')} yet — run the engine in full mode to generate it`;
       return;
     }
 
@@ -301,7 +332,7 @@ function statusOverlay(controller: AppController) {
   return { element };
 }
 
-/** Light / Imagery toggle, our own control rather than Leaflet's layers UI. */
+/** Light / Imagery toggle over the map. */
 function basemapOverlay(controller: AppController): HTMLElement {
   const buttons = BASEMAPS.map((definition) => {
     const button = el('button', {
@@ -329,7 +360,7 @@ function basemapOverlay(controller: AppController): HTMLElement {
   );
 }
 
-/** Legend plus the raster opacity slider. */
+/** Legend plus the surface opacity slider. */
 function rasterOverlay(controller: AppController): HTMLElement {
   const slider = el('input', {
     type: 'range',
@@ -338,7 +369,7 @@ function rasterOverlay(controller: AppController): HTMLElement {
     step: '5',
     value: String(Math.round(controller.state.rasterOpacity * 100)),
     id: 'raster-opacity',
-    'aria-label': 'Index raster opacity',
+    'aria-label': 'Index layer opacity',
   }) as HTMLInputElement;
 
   const value = el('span', {
