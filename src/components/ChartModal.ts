@@ -4,7 +4,7 @@
  * The chart is re-rendered at the modal's size, not scaled up as an image, so
  * the axes re-tick and the labels stay the right size. Extras that only make
  * sense with room to aim live here: drag-to-zoom on the time axis, the
- * low-quality display mode, index switching and the downloads.
+ * low-quality display mode, parameter switching and the downloads.
  */
 
 import type { IndexName } from '../services/IndexService';
@@ -29,6 +29,13 @@ const LOW_QUALITY_LABELS: Record<LowQualityMode, string> = {
   hide: 'Hide low-quality years',
 };
 
+const MODAL_INDICES: Array<{ id: IndexName; label: string }> = [
+  { id: 'NDVI', label: 'NDVI' },
+  { id: 'SAVI', label: 'SAVI' },
+  { id: 'LST', label: 'LST' },
+  { id: 'CHIRPS', label: 'CHIRPS' },
+];
+
 let openModal: (() => void) | null = null;
 
 function prefersReducedMotion(): boolean {
@@ -43,6 +50,7 @@ export function openChartModal(
   // One at a time.
   openModal?.();
 
+  let closed = false;
   let yearRange: [number, number] | null = null;
   let lowQualityMode: LowQualityMode = 'ring';
   let interaction: Interaction | null = null;
@@ -68,9 +76,9 @@ export function openChartModal(
   const svgButton = el('button', { type: 'button', text: 'SVG' });
   const csvButton = el('button', { type: 'button', text: 'CSV' });
 
-  const indexButtons = (['NDVI', 'SAVI'] as IndexName[]).map((name) => {
-    const button = el('button', { type: 'button', 'data-index': name, text: name });
-    button.addEventListener('click', () => controller.setIndex(name));
+  const indexButtons = MODAL_INDICES.map(({ id, label }) => {
+    const button = el('button', { type: 'button', 'data-index': id, text: label });
+    button.addEventListener('click', () => controller.setIndex(id));
     return button;
   });
 
@@ -87,7 +95,7 @@ export function openChartModal(
       el('div', { class: 'chart-modal-head' }, [
         el('h2', { class: 'chart-modal-title', text: spec.title }),
         el('div', { class: 'chart-modal-tools' }, [
-          el('div', { class: 'segmented', role: 'group', 'aria-label': 'Index' }, indexButtons),
+          el('div', { class: 'segmented', role: 'group', 'aria-label': 'Parameter' }, indexButtons),
           lowQualityButton,
           resetButton,
           el('span', { class: 'chart-modal-sep' }),
@@ -113,7 +121,7 @@ export function openChartModal(
     return {
       width: Math.max(320, plotHost.clientWidth || 800),
       hidden: state.hiddenZoneIds,
-      emphasis: state.hoveredZoneId ?? state.selectedZoneId,
+      emphasis: state.selectedZoneId,
       yearRange,
       lowQualityMode,
       index: state.index,
@@ -123,6 +131,22 @@ export function openChartModal(
 
   function renderLegend(opts: ChartRenderOptions): void {
     const all = spec.series({ ...opts, hidden: new Set<string>() });
+    if (opts.index === 'CHIRPS') {
+      replace(
+        legend,
+        all.map((series) =>
+          el('span', { class: 'key' }, [
+            el('span', {
+              class: 'swatch-inline',
+              style: `background:${series.color};border-color:${series.color}`,
+            }),
+            series.label,
+          ]),
+        ),
+      );
+      return;
+    }
+
     replace(
       legend,
       all.map((series) => {
@@ -153,16 +177,20 @@ export function openChartModal(
   }
 
   function render(): void {
+    if (closed) return;
     const opts = options();
     interaction?.destroy();
     brush?.destroy();
     interaction = null;
     brush = null;
 
+    const isChirps = opts.index === 'CHIRPS';
     lowQualityButton.textContent = LOW_QUALITY_LABELS[lowQualityMode];
+    lowQualityButton.hidden = isChirps;
     resetButton.disabled = yearRange === null;
+
     for (const button of indexButtons) {
-      const isCurrent = button.dataset.index === controller.state.index;
+      const isCurrent = button.dataset.index === opts.index;
       button.classList.toggle('is-active', isCurrent);
       button.setAttribute('aria-pressed', String(isCurrent));
     }
@@ -172,6 +200,9 @@ export function openChartModal(
     const plot = spec.render(opts);
     if (!plot) {
       replace(plotHost, [el('p', { class: 'empty-state', text: spec.emptyMessage(opts) })]);
+      captionEl.textContent = '';
+      summaryEl.textContent = '';
+      zoomNote.textContent = '';
       return;
     }
     replace(plotHost, [plot]);
@@ -185,10 +216,6 @@ export function openChartModal(
       valueLabel: spec.valueLabel(opts),
       selectedYear: opts.selectedYear,
       onPickYear: (year) => controller.setYear(year),
-      // Highlighting during a drag would re-render and cancel the drag.
-      onHoverZone: (zoneId) => {
-        if (!brushing) controller.setHoveredZone(zoneId);
-      },
       reducedMotion: prefersReducedMotion(),
     });
 
@@ -208,7 +235,7 @@ export function openChartModal(
     replace(captionEl, [el('b', { text: `${spec.figureNumber} ` }), spec.caption(opts)]);
     summaryEl.textContent = spec.summary(opts);
 
-    const hiddenCount = opts.hidden.size;
+    const hiddenCount = isChirps ? 0 : opts.hidden.size;
     zoomNote.textContent = [
       yearRange ? `Zoomed to ${yearRange[0]}–${yearRange[1]}.` : null,
       hiddenCount > 0 ? `${hiddenCount} zone${hiddenCount === 1 ? '' : 's'} hidden.` : null,
@@ -247,13 +274,17 @@ export function openChartModal(
     document.body.appendChild(anchor);
     anchor.click();
     anchor.remove();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function fileStem(): string {
+    return `${spec.id}_${controller.state.index.toLowerCase()}`;
   }
 
   svgButton.addEventListener('click', () => {
     const svg = currentSvg();
     if (!svg) return;
-    download(`${spec.id}.svg`, new Blob([serialiseSvg(svg)], { type: 'image/svg+xml' }));
+    download(`${fileStem()}.svg`, new Blob([serialiseSvg(svg)], { type: 'image/svg+xml' }));
   });
 
   pngButton.addEventListener('click', () => {
@@ -270,8 +301,8 @@ export function openChartModal(
     const blob = new Blob([source], { type: 'image/svg+xml;charset=utf-8' });
     const url = URL.createObjectURL(blob);
 
+    image.onerror = () => URL.revokeObjectURL(url);
     image.onload = () => {
-      // Room under the plot for the wrapped caption.
       const lineHeight = 15 * scale;
       const charsPerLine = Math.max(20, Math.floor((width * scale) / (7 * scale)));
       const words = caption.split(' ');
@@ -292,7 +323,10 @@ export function openChartModal(
       canvas.height = height * scale + captionHeight;
 
       const context = canvas.getContext('2d');
-      if (!context) return;
+      if (!context) {
+        URL.revokeObjectURL(url);
+        return;
+      }
       context.fillStyle = '#FFFFFF';
       context.fillRect(0, 0, canvas.width, canvas.height);
       context.drawImage(image, 0, 0, width * scale, height * scale);
@@ -304,7 +338,7 @@ export function openChartModal(
       });
 
       canvas.toBlob((png) => {
-        if (png) download(`${spec.id}.png`, png);
+        if (png) download(`${fileStem()}.png`, png);
         URL.revokeObjectURL(url);
       }, 'image/png');
     };
@@ -314,17 +348,17 @@ export function openChartModal(
   csvButton.addEventListener('click', () => {
     const opts = options();
     const series = applyLowQualityMode(visibleSeries(spec, opts), lowQualityMode);
-    const label = spec.valueLabel(opts).toLowerCase().replace(/\s+/g, '_');
+    const label = spec.valueLabel(opts).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'value';
     const csv = toCSV(chartCsvRows(series, label), {
       headerLines: [
         `chart: ${spec.title} (${spec.figureNumber})`,
-        `index: ${opts.index}`,
+        `parameter: ${opts.index}`,
         yearRange ? `years: ${yearRange[0]}-${yearRange[1]}` : 'years: all',
         `low-quality years: ${lowQualityMode}`,
         `exported: ${new Date().toISOString()}`,
       ],
     });
-    download(`${spec.id}.csv`, new Blob([`﻿${csv}`], { type: 'text/csv;charset=utf-8' }));
+    download(`${fileStem()}.csv`, new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' }));
   });
 
   // ---- lifecycle ---------------------------------------------------------
@@ -340,14 +374,37 @@ export function openChartModal(
     render();
   });
 
-  // A re-render replaces the plot element, so it must not happen mid-drag.
-  const unsubscribe = controller.store.subscribe(() => {
-    if (!brushing) render();
-  });
+  const renderIfIdle = () => {
+    if (!brushing && !closed) render();
+  };
+
+  // Watch only data/selection slices (never hoveredZoneId or map-only state)
+  // so moving the crosshair does not destroy and rebuild the plot mid-hover.
+  const unsubs = [
+    controller.store.watch((s) => s.index, renderIfIdle),
+    controller.store.watch((s) => s.year, renderIfIdle),
+    controller.store.watch((s) => s.seriesRows, renderIfIdle),
+    controller.store.watch((s) => s.seriesStatus, renderIfIdle),
+    controller.store.watch((s) => s.chirpsRows, renderIfIdle),
+    controller.store.watch((s) => s.chirpsStatus, renderIfIdle),
+    controller.store.watch((s) => s.meta, renderIfIdle),
+    controller.store.watch((s) => s.zoneFeatures, renderIfIdle),
+    controller.store.watch((s) => s.selectedZoneId, renderIfIdle),
+    controller.store.watch((s) => s.hiddenZoneIds, renderIfIdle),
+  ];
+
   const trap: FocusTrap = trapFocus(panel, trigger);
 
+  const onResize = () => {
+    if (!brushing && !closed) render();
+  };
+  window.addEventListener('resize', onResize);
+
   function close(): void {
-    unsubscribe();
+    if (closed) return;
+    closed = true;
+    for (const unsub of unsubs) unsub();
+    window.removeEventListener('resize', onResize);
     interaction?.destroy();
     brush?.destroy();
     trap.release();
@@ -368,7 +425,6 @@ export function openChartModal(
       close();
     }
   });
-  window.addEventListener('resize', render);
 
   render();
   // Measured width is only right once the modal has been laid out.
