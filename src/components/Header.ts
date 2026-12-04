@@ -1,9 +1,10 @@
 /**
  * Header: title, subtitle with the analysis period, data-source tag, the
- * SAMPLE DATA badge while the mock service is active, and the methods link.
+ * SAMPLE DATA badge while the mock service is active, and the action buttons.
  */
 
 import { YEAR_END, YEAR_START, seasonWindowLabel } from '../config/app';
+import type { MetaResponse } from '../services/IndexService';
 import type { AppController } from '../state/controller';
 import { GUIDE_BUTTON_LABEL } from '../content/onboarding';
 import { OPEN_GUIDE_EVENT } from './Onboarding';
@@ -85,14 +86,27 @@ export function Header(controller: AppController): HTMLElement {
     const first = years[0] ?? YEAR_START;
     const last = years[years.length - 1] ?? YEAR_END;
     subtitle.textContent =
-      `NDVI / SAVI from Landsat, ${first}–${last} · dry season (${seasonWindowLabel()})`;
+      `NDVI, SAVI & LST (Landsat) + CHIRPS, ${first}–${last} · dry season (${seasonWindowLabel()})`;
   };
   setSubtitle();
+
+  const syncMeta = (meta: MetaResponse | null) => {
+    const stamp = meta?.generatedAt;
+    if (!stamp) {
+      updated.hidden = true;
+      return;
+    }
+    const when = new Date(stamp);
+    updated.hidden = false;
+    updated.textContent = `Last updated ${Number.isNaN(when.getTime()) ? stamp : when.toISOString().slice(0, 10)}`;
+    updated.title = `Earth Engine run of ${stamp}`;
+  };
+  syncMeta(state.meta);
 
   const header = el('header', { class: 'app-header' }, [
     el('div', { class: 'header-inner' }, [
       el('div', {}, [
-        el('h1', { class: 'header-title', text: 'Kwale Dune Recovery Monitor' }),
+        el('h1', { class: 'header-title', text: 'Kwale Ecological Recovery' }),
         subtitle,
       ]),
       el('div', { class: 'header-meta' }, [
@@ -128,20 +142,7 @@ export function Header(controller: AppController): HTMLElement {
     },
   );
 
-  controller.store.watch(
-    (s) => s.meta,
-    (meta) => {
-      const stamp = meta?.generatedAt;
-      if (!stamp) {
-        updated.hidden = true;
-        return;
-      }
-      const when = new Date(stamp);
-      updated.hidden = false;
-      updated.textContent = `Last updated ${Number.isNaN(when.getTime()) ? stamp : when.toISOString().slice(0, 10)}`;
-      updated.title = `Earth Engine run of ${stamp}`;
-    },
-  );
+  controller.store.watch((s) => s.meta, syncMeta);
 
   return header;
 }
