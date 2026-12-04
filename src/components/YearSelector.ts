@@ -6,9 +6,9 @@
  * Page Up/Down work without extra code.
  */
 
-import { seasonLabel } from '../config/app';
+import { LOW_QUALITY_THRESHOLD, YEAR_END, YEAR_START, seasonLabel } from '../config/app';
 import type { AppController } from '../state/controller';
-import { isLowQuality, statRow, drawnZoneIds } from '../state/selectors';
+import { drawnZoneIds, isLowQuality, statRow } from '../state/selectors';
 import { OPEN_REPORT_EVENT } from './ReportBuilder';
 import { el } from '../ui/dom';
 
@@ -17,8 +17,8 @@ export function YearSelector(controller: AppController): HTMLElement {
 
   const slider = el('input', {
     type: 'range',
-    min: String(years()[0]),
-    max: String(years()[years().length - 1]),
+    min: String(years()[0] ?? YEAR_START),
+    max: String(years()[years().length - 1] ?? YEAR_END),
     step: '1',
     value: String(controller.state.year),
     id: 'year-slider',
@@ -58,24 +58,34 @@ export function YearSelector(controller: AppController): HTMLElement {
 
   const sync = () => {
     const state = controller.state;
-    const first = state.years[0];
-    const last = state.years[state.years.length - 1];
+    const first = state.years[0] ?? YEAR_START;
+    const last = state.years[state.years.length - 1] ?? YEAR_END;
     slider.min = String(first);
     slider.max = String(last);
     slider.value = String(state.year);
     value.textContent = String(state.year);
-    season.textContent = seasonLabel(state.year);
+    season.textContent =
+      state.index === 'CHIRPS' ? `Annual ${state.year}` : seasonLabel(state.year);
     prev.disabled = state.year <= first;
     next.disabled = state.year >= last;
 
+    if (state.index === 'CHIRPS') {
+      flag.hidden = true;
+      return;
+    }
+
+    const threshold = state.meta?.lowQualityThreshold ?? LOW_QUALITY_THRESHOLD;
+    flag.title = `Fewer than ${Math.round(threshold * 100)} % of pixels were valid in at least one zone this year`;
     const anyLow = drawnZoneIds(state).some((zoneId) =>
-      isLowQuality(statRow(state.statsRows, zoneId, state.year)),
+      isLowQuality(statRow(state.statsRows, zoneId, state.year), threshold),
     );
     flag.hidden = !anyLow;
   };
 
   controller.store.watch((s) => s.year, sync);
   controller.store.watch((s) => s.years, sync);
+  controller.store.watch((s) => s.index, sync);
+  controller.store.watch((s) => s.meta, sync);
   controller.store.watch((s) => s.statsRows, sync);
   controller.store.watch((s) => s.zoneFeatures, sync);
   sync();
