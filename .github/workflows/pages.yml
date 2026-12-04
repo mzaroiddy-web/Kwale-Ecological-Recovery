@@ -8,7 +8,7 @@ name: Deploy site
 
 on:
   push:
-    branches: [main]
+    branches: [app]    # change to [main] once you merge app into main as default
   workflow_run:
     workflows: ["Update indices"]
     types: [completed]
@@ -25,13 +25,16 @@ concurrency:
 
 jobs:
   build:
+    if: >-
+      github.event_name != 'workflow_run' ||
+      github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
-          # On a workflow_run the default ref is the triggering commit, which is
-          # the commit *before* the data refresh; take the branch head instead.
-          ref: main
+          # On workflow_run the default ref is the pre-refresh commit; check out
+          # the branch head where "Update indices" just pushed.
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_branch || github.ref_name }}
 
       - uses: actions/setup-node@v4
         with:
