@@ -6,7 +6,7 @@
 
 export type DataSource = 'static' | 'mock' | 'api';
 
-/** First and last year of the analysis. Change here only. */
+/** First and last year of the fallback analysis range (overridden by meta.years when loaded). */
 export const YEAR_START = 2000;
 export const YEAR_END = 2025;
 
@@ -62,6 +62,7 @@ export const STATIC_FILES = {
   meta: 'data/meta.json',
   stats: 'data/stats.json',
   scenes: 'data/scenes.json',
+  chirps: 'data/chirps.json',
 } as const;
 
 /** Provenance of each boundary layer, shown in the methods drawer. */
@@ -73,25 +74,20 @@ export const LAYER_SOURCES = {
   tsf: 'Base Titanium operations map (2024), digitised by the author',
 } as const;
 
-/** Map view defaults (study-area centroid, WGS84). */
+/** Map view defaults (study-area centroid, WGS84 [lat, lng]). */
 export const MAP_DEFAULT_CENTER: [number, number] = [-4.4047, 39.4467];
 export const MAP_DEFAULT_ZOOM = 11;
 
-/**
- * Study attribution, shown in the welcome window.
- *
- * TO CONFIRM: both values are placeholders pending the author's confirmation.
- */
+/** Study attribution, shown in the welcome window. */
 export const STUDY = {
   author: 'Iddy Katana Nzaro',
   institution: 'University of Nairobi',
-  /** Flip to true once the author has confirmed the two values above. */
-  confirmed: false,
+  confirmed: true,
 } as const;
 
-/** Credits shown in the Leaflet attribution control for every view. */
+/** Credits shown in the map attribution control for every view. */
 export const DATA_CREDIT =
-  'Landsat data: USGS, processed in Google Earth Engine';
+  'Landsat (USGS) & CHIRPS (UCSB), processed in Google Earth Engine';
 
 /** Human-readable month abbreviations for the season label. */
 export const MONTH_ABBR = [
