@@ -1,5 +1,6 @@
 /**
- * "Recovery" tab — Fig. 2 plus the Sen's slope table.
+ * "Recovery" tab — Fig. 2 (forest ratio or CHIRPS annual rainfall), Fig. 3
+ * (baseline ratio), and the Sen's slope table.
  */
 
 import { MINING_START_YEAR } from '../config/app';
@@ -20,11 +21,19 @@ export function RecoveryTab(controller: AppController): {
   render: () => void;
 } {
   const figure = createChartFrame(controller, recoverySpec(controller));
-
   const baselineFigure = createChartFrame(controller, baselineSpec(controller));
 
   const comparisonHost = el('div', { class: 'table-scroll' });
   const tableHost = el('div', { class: 'table-scroll' });
+
+  const comparisonSection = el('div', { class: 'figure' }, [
+    el('span', { class: 'label', text: 'Both measures, selected year' }),
+    comparisonHost,
+  ]);
+  const slopeSection = el('div', { class: 'figure' }, [
+    el('span', { class: 'label', text: "Sen's slope since rehabilitation" }),
+    tableHost,
+  ]);
 
   const renderTable = () => {
     const rows = slopeTable(controller.state);
@@ -62,6 +71,16 @@ export function RecoveryTab(controller: AppController): {
       body.appendChild(tr);
     }
 
+    const captionText =
+      state.index === 'LST'
+        ? `Both thermal ratio measures for LST in ${state.year}. ` +
+          '"vs forest" compares zone LST against the reference forests; "vs baseline" compares ' +
+          'against the zone’s own pre-mining LST. Values above 1.0 are warmer than reference and cool toward 1.0 as canopy returns.'
+        : `Both recovery measures for ${state.index} in ${state.year}. ` +
+          '"vs forest" is Fig. 2, against the reference forests; "vs baseline" is Fig. 3, ' +
+          'against the zone’s own pre-mining mean. A zone can sit well below 1.0 ' +
+          'against the forests while being at or near 1.0 against its own baseline.';
+
     replace(comparisonHost, [
       el('table', {}, [
         el('thead', {}, [
@@ -72,35 +91,31 @@ export function RecoveryTab(controller: AppController): {
           ]),
         ]),
         body,
-        el('caption', {
-          text:
-            `Both recovery measures for ${state.index} in ${state.year}. ` +
-            '"vs forest" is Fig. 2, against the reference forests; "vs baseline" is Fig. 3, ' +
-            'against the zone’s own pre-mining mean. A zone can sit well below 1.0 ' +
-            'against the forests while being at or near 1.0 against its own baseline.',
-        }),
+        el('caption', { text: captionText }),
       ]),
     ]);
   };
 
   const render = () => {
+    const isChirps = controller.state.index === 'CHIRPS';
     figure.render();
-    baselineFigure.render();
-    renderComparison();
-    renderTable();
+
+    baselineFigure.element.hidden = isChirps;
+    comparisonSection.hidden = isChirps;
+    slopeSection.hidden = isChirps;
+
+    if (!isChirps) {
+      baselineFigure.render();
+      renderComparison();
+      renderTable();
+    }
   };
 
   const element = el('div', { class: 'tab-panel' }, [
     figure.element,
     baselineFigure.element,
-    el('div', { class: 'figure' }, [
-      el('span', { class: 'label', text: 'Both measures, selected year' }),
-      comparisonHost,
-    ]),
-    el('div', { class: 'figure' }, [
-      el('span', { class: 'label', text: "Sen's slope since rehabilitation" }),
-      tableHost,
-    ]),
+    comparisonSection,
+    slopeSection,
   ]);
 
   return { element, render };
@@ -108,7 +123,7 @@ export function RecoveryTab(controller: AppController): {
 
 const SINCE_MARK: Record<SlopeRow['sinceSource'], string> = {
   recorded: '',
-  inferred: '≈',   // approximately: inferred from the imagery
+  inferred: '≈',
   undetected: '',
   assumed: '*',
 };
@@ -138,16 +153,16 @@ function slopeTableElement(rows: SlopeRow[], controller: AppController): HTMLEle
             : row.sinceSource === 'undetected'
               ? 'No sustained recovery detected yet; the trend runs from the assumed mining start'
               : row.sinceSource === 'assumed'
-              ? 'No recorded or inferred year; the assumed mining start is used'
-              : 'Recorded in zones.geojson',
+                ? 'No recorded or inferred year; the assumed mining start is used'
+                : 'Recorded in zones.geojson',
       }),
-      el('td', { class: 'numeric', text: formatSlope(row.slope) }),
+      el('td', { class: 'numeric', text: formatSlope(row.slope, index) }),
       el('td', { class: 'numeric', text: String(row.n) }),
     );
     body.appendChild(tr);
   }
 
-  const table = el('table', {}, [
+  return el('table', {}, [
     el('thead', {}, [
       el('tr', {}, [
         el('th', { scope: 'col', text: 'Zone' }),
@@ -174,6 +189,4 @@ function slopeTableElement(rows: SlopeRow[], controller: AppController): HTMLEle
           : ''),
     }),
   ]);
-
-  return table;
 }
