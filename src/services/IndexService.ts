@@ -6,7 +6,7 @@
  * ApiIndexService implement this interface, selected in src/services/index.ts.
  */
 
-export type IndexName = 'NDVI' | 'SAVI';
+export type IndexName = 'NDVI' | 'SAVI' | 'LST' | 'CHIRPS';
 
 export interface MetaResponse {
   years: number[];
