@@ -9,7 +9,7 @@
 import { STUDY, seasonWindowLabel } from '../config/app';
 import { buildMapSubtitle, buildMapTitle, type MapTimeMode, type TitleZone } from '../content/report';
 import type { GeoBundle } from '../services/geoData';
-import type { MetaResponse, SurfaceClass } from '../services/IndexService';
+import type { IndexName, MetaResponse, SurfaceClass } from '../services/IndexService';
 import { boundsOf } from './mapBounds';
 import { createMapPage, extentForSelection, type MapPanelInput } from '../report/mapPage';
 import type { LngLatBounds } from '../report/cartography';
@@ -100,11 +100,16 @@ export function buildMapPage(request: MapPageRequest): HTMLElement {
     lowQualityValidPercent: request.lowQualityValidPercent ?? null,
   });
 
+  const classes =
+    request.classes.length > 0
+      ? request.classes
+      : (meta?.vectors?.classes?.[request.index as IndexName] ?? []);
+
   const svg = createMapPage({
     bounds,
     panels: request.panels,
     index: request.index,
-    classes: request.classes,
+    classes,
     title,
     subtitles,
     figureNumber: request.figureNumber,
