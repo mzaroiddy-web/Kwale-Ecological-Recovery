@@ -6,7 +6,9 @@
  * mistaken for real measurements.
  */
 
-import { YEAR_END, YEAR_START, seasonWindowLabel } from '../config/app';
+import { LOW_QUALITY_THRESHOLD, YEAR_END, YEAR_START, seasonWindowLabel } from '../config/app';
+import type { ChirpsRow } from '../services/chirps';
+import type { IndexName } from '../services/IndexService';
 import type { AppController } from '../state/controller';
 import { dataTableRows, type DataTableRow } from '../state/selectors';
 import { downloadCSV, toCSV, type CsvRow } from '../utils/csv';
@@ -28,6 +30,8 @@ const COLUMNS = [
   'low_data_quality',
 ];
 
+const CHIRPS_COLUMNS = ['year', 'rainfall_mm', 'climatology_mm', 'anomaly_pct', 'regime'];
+
 export function DataTab(controller: AppController): { element: HTMLElement; render: () => void } {
   const tableHost = el('div', { class: 'table-scroll' });
   const countLabel = el('span', { class: 'hint' });
@@ -35,12 +39,27 @@ export function DataTab(controller: AppController): { element: HTMLElement; rend
   const exportButton = el('button', { type: 'button', text: 'Export CSV' });
   exportButton.addEventListener('click', () => {
     const state = controller.state;
+
+    if (state.index === 'CHIRPS') {
+      const rows = state.chirpsRows;
+      const first = rows[0]?.year ?? state.years[0] ?? YEAR_START;
+      const last = rows[rows.length - 1]?.year ?? state.years[state.years.length - 1] ?? YEAR_END;
+      const csv = toCSV(chirpsCsvRows(rows), {
+        columns: CHIRPS_COLUMNS,
+        headerLines: chirpsHeaderLines(controller, first, last),
+      });
+      downloadCSV(`kwale_chirps_rainfall_${first}_${last}.csv`, csv);
+      return;
+    }
+
+    const first = state.years[0] ?? YEAR_START;
+    const last = state.years[state.years.length - 1] ?? YEAR_END;
     const rows = dataTableRows(state);
     const csv = toCSV(csvRows(rows), {
       columns: COLUMNS,
-      headerLines: headerLines(controller),
+      headerLines: headerLines(controller, first, last),
     });
-    const filename = `kwale_${state.index.toLowerCase()}_zonal_${YEAR_START}_${YEAR_END}${
+    const filename = `kwale_${state.index.toLowerCase()}_zonal_${first}_${last}${
       state.isSample ? '_sample' : ''
     }.csv`;
     downloadCSV(filename, csv);
@@ -48,12 +67,45 @@ export function DataTab(controller: AppController): { element: HTMLElement; rend
 
   const render = () => {
     const state = controller.state;
+
+    if (state.index === 'CHIRPS') {
+      const rows = state.chirpsRows;
+      const first = rows[0]?.year ?? state.years[0] ?? YEAR_START;
+      const last = rows[rows.length - 1]?.year ?? state.years[state.years.length - 1] ?? YEAR_END;
+
+      countLabel.textContent =
+        rows.length === 0
+          ? 'No CHIRPS rainfall records loaded.'
+          : `${rows.length} years · CHIRPS v2.0 · ${first}–${last}`;
+      exportButton.disabled = rows.length === 0;
+
+      if (rows.length === 0) {
+        replace(tableHost, [
+          el('p', {
+            class: 'empty-state',
+            text:
+              state.chirpsStatus === 'loading'
+                ? 'Loading CHIRPS annual rainfall records…'
+                : state.chirpsError
+                  ? `CHIRPS unavailable: ${state.chirpsError}`
+                  : 'Run the Earth Engine workflow to generate public/data/chirps.json.',
+          }),
+        ]);
+        return;
+      }
+
+      replace(tableHost, [chirpsTableElement(rows, controller)]);
+      return;
+    }
+
     const rows = dataTableRows(state);
+    const first = state.years[0] ?? YEAR_START;
+    const last = state.years[state.years.length - 1] ?? YEAR_END;
 
     countLabel.textContent =
       rows.length === 0
         ? 'No rows: no zone boundary delivered yet.'
-        : `${rows.length} rows · ${state.index} · ${YEAR_START}–${YEAR_END}`;
+        : `${rows.length} rows · ${state.index} · ${first}–${last}`;
     exportButton.disabled = rows.length === 0;
 
     if (rows.length === 0) {
@@ -82,14 +134,19 @@ export function DataTab(controller: AppController): { element: HTMLElement; rend
   return { element, render };
 }
 
-function headerLines(controller: AppController): string[] {
+function headerLines(controller: AppController, first: number, last: number): string[] {
   const state = controller.state;
+  const unitNote =
+    state.index === 'LST'
+      ? 'units: mean and sd are degrees Celsius (°C); valid_percent is a percentage'
+      : 'units: index values are unitless; valid_percent is a percentage';
+
   const lines = [
-    `source: ${state.isSample ? 'sample data' : 'Landsat via Google Earth Engine'}`,
+    `source: ${state.isSample ? 'sample data' : 'Landsat C2 L2 via Google Earth Engine'}`,
     `index: ${state.index}`,
     `season: ${seasonWindowLabel()} (dry season composite, median)`,
-    `years: ${YEAR_START}-${YEAR_END}`,
-    'units: index values are unitless; valid_percent is a percentage',
+    `years: ${first}-${last}`,
+    unitNote,
     `exported: ${new Date().toISOString()}`,
   ];
   if (state.isSample) {
@@ -100,6 +157,17 @@ function headerLines(controller: AppController): string[] {
     lines.push(`cloud rule: ${state.meta.cloudRule}`);
   }
   return lines;
+}
+
+function chirpsHeaderLines(controller: AppController, first: number, last: number): string[] {
+  const [b0, b1] = controller.state.chirpsBaselineYears;
+  return [
+    'source: UCSB-CHG/CHIRPS/DAILY via Google Earth Engine',
+    `years: ${first}-${last}`,
+    `baseline: ${b0}-${b1} WMO climatology`,
+    'units: rainfall_mm and climatology_mm in millimetres; anomaly_pct in percent',
+    `exported: ${new Date().toISOString()}`,
+  ];
 }
 
 function csvRows(rows: DataTableRow[]): CsvRow[] {
@@ -120,7 +188,55 @@ function csvRows(rows: DataTableRow[]): CsvRow[] {
   }));
 }
 
+function chirpsCsvRows(rows: ChirpsRow[]): CsvRow[] {
+  return rows.map((row) => ({
+    year: row.year,
+    rainfall_mm: row.rainfallMm,
+    climatology_mm: row.climMm,
+    anomaly_pct: row.anomalyPct,
+    regime: row.regime,
+  }));
+}
+
+function chirpsTableElement(rows: ChirpsRow[], controller: AppController): HTMLElement {
+  const [b0, b1] = controller.state.chirpsBaselineYears;
+  const body = el('tbody');
+
+  for (const row of rows) {
+    const sign = row.anomalyPct > 0 ? '+' : '';
+    const tr = el('tr', {
+      class: controller.state.year === row.year ? 'is-selected' : '',
+    });
+    tr.append(
+      el('td', { class: 'numeric', text: formatYear(row.year) }),
+      el('td', { class: 'numeric', text: `${row.rainfallMm.toFixed(1)} mm` }),
+      el('td', { class: 'numeric', text: `${row.climMm.toFixed(1)} mm` }),
+      el('td', { class: 'numeric', text: `${sign}${row.anomalyPct.toFixed(1)} %` }),
+      el('td', { text: row.regime }),
+    );
+    body.appendChild(tr);
+  }
+
+  return el('table', {}, [
+    el('thead', {}, [
+      el('tr', {}, [
+        el('th', { scope: 'col', class: 'numeric', text: 'Year' }),
+        el('th', { scope: 'col', class: 'numeric', text: 'Rainfall' }),
+        el('th', { scope: 'col', class: 'numeric', text: `${b0}–${b1} Mean` }),
+        el('th', { scope: 'col', class: 'numeric', text: 'Anomaly' }),
+        el('th', { scope: 'col', text: 'Regime' }),
+      ]),
+    ]),
+    body,
+    el('caption', {
+      text: `Annual CHIRPS v2.0 rainfall totals and percentage anomalies against the ${b0}–${b1} study-area climatology.`,
+    }),
+  ]);
+}
+
 function tableElement(rows: DataTableRow[], controller: AppController): HTMLElement {
+  const index = controller.state.index as IndexName;
+  const pct = Math.round((controller.state.meta?.lowQualityThreshold ?? LOW_QUALITY_THRESHOLD) * 100);
   const body = el('tbody');
 
   for (const row of rows) {
@@ -131,8 +247,8 @@ function tableElement(rows: DataTableRow[], controller: AppController): HTMLElem
       el('td', {}, [swatch(row.color), row.zoneName]),
       el('td', { class: 'numeric', text: formatYear(row.year) }),
       el('td', { text: row.index }),
-      el('td', { class: 'numeric', text: formatIndex(row.mean) }),
-      el('td', { class: 'numeric', text: formatIndex(row.sd) }),
+      el('td', { class: 'numeric', text: formatIndex(row.mean, index) }),
+      el('td', { class: 'numeric', text: formatIndex(row.sd, index) }),
       el('td', { class: 'numeric' }, [
         document.createTextNode(formatCount(row.validPixels)),
         row.lowQuality ? el('span', { class: 'flag-low', text: ' low' }) : null,
@@ -160,8 +276,8 @@ function tableElement(rows: DataTableRow[], controller: AppController): HTMLElem
     el('caption', {
       text:
         'Zonal statistics behind Fig. 1 and Fig. 2. "Valid px" counts unmasked pixels after the ' +
-        'cloud rule and the water mask; rows under 70 % valid pixels are flagged "low". ' +
-        'Scene counts come from /api/scenes and are blank until that year has been requested.',
+        `cloud rule and the water mask; rows under ${pct} % valid pixels are flagged "low". ` +
+        'Scene counts populate once a year’s scene list has been loaded.',
     }),
   ]);
 }
