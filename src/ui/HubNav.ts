@@ -1,6 +1,6 @@
 import { PARAMETERS, IndexKey } from '../config/indices';
 
-export type HubTab = 'hub' | IndexKey | 'report';
+export type HubTab = 'hub' | IndexKey | 'forecast' | 'report';
 
 export function renderHubNav(
   container: HTMLElement,
@@ -23,6 +23,10 @@ export function renderHubNav(
           </button>`
           )
           .join('')}
+        <button type="button" class="nav-tab" data-tab="forecast">
+          <span class="tab-dot forecast"></span>
+          Forecast (2027–2035)
+        </button>
         <button type="button" class="nav-tab" data-tab="report">Report</button>
       </nav>
     </header>
