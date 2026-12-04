@@ -1,25 +1,16 @@
 /**
- * One Leaflet map: basemap, vector layers, index raster, scale bar.
+ * One MapLibre GL JS map: basemap, vector layers, index raster, scale bar.
  *
  * MapView knows nothing about the store. The map region passes state in and
  * receives zone clicks back, so a second map for compare mode is just a second
  * instance of this class.
  */
 
-import L from 'leaflet';
+import maplibregl from 'maplibre-gl';
 import { MAP_DEFAULT_CENTER, MAP_DEFAULT_ZOOM } from '../config/app';
 import type { GeoBundle } from '../services/geoData';
 import type { BasemapId, SurfaceState, TileState } from '../state/appState';
 import type { ZoneView } from '../state/selectors';
-import { createBasemapLayer } from './basemaps';
-import {
-  createLeaseLayer,
-  createStudyAreaLayer,
-  createSurfaceLayer,
-  createTsfLayer,
-  createWaterLayer,
-  zoneStyle,
-} from './layers';
 
 export interface MapViewOptions {
   container: HTMLElement;
@@ -28,36 +19,68 @@ export interface MapViewOptions {
   cornerLabel?: string;
 }
 
-const PANES: Array<[string, number]> = [
-  ['rasterPane', 300],
-  ['surfacePane', 320],
-  ['waterPane', 350],
-  ['studyAreaPane', 400],
-  ['leasePane', 410],
-  ['zonePane', 450],
-];
+const EMPTY_FC: GeoJSON.FeatureCollection = {
+  type: 'FeatureCollection',
+  features: [],
+};
+
+/** Compute a MapLibre LngLatBounds from any GeoJSON Feature or FeatureCollection. */
+function computeBounds(geojson: GeoJSON.GeoJSON | null | undefined): maplibregl.LngLatBounds | null {
+  if (!geojson) return null;
+  const bounds = new maplibregl.LngLatBounds();
+  let hasCoords = false;
+
+  const extendCoords = (coords: unknown): void => {
+    if (!Array.isArray(coords) || coords.length === 0) return;
+    if (typeof coords[0] === 'number' && typeof coords[1] === 'number') {
+      bounds.extend([coords[0], coords[1]]);
+      hasCoords = true;
+    } else {
+      for (const item of coords) extendCoords(item);
+    }
+  };
+
+  const walkGeometry = (geom: GeoJSON.Geometry | null | undefined): void => {
+    if (!geom) return;
+    if (geom.type === 'GeometryCollection') {
+      for (const g of geom.geometries) walkGeometry(g);
+    } else {
+      extendCoords(geom.coordinates);
+    }
+  };
+
+  if (geojson.type === 'FeatureCollection') {
+    for (const f of geojson.features) walkGeometry(f.geometry);
+  } else if (geojson.type === 'Feature') {
+    walkGeometry(geojson.geometry);
+  } else {
+    walkGeometry(geojson);
+  }
+
+  return hasCoords ? bounds : null;
+}
 
 export class MapView {
-  readonly map: L.Map;
+  readonly map: maplibregl.Map;
 
-  private basemapLayer: L.TileLayer;
+  private loaded = false;
+  private readyQueue: Array<() => void> = [];
+
   private basemapId: BasemapId = 'light';
-  private rasterLayer: L.TileLayer | null = null;
   private rasterUrl: string | null = null;
-  private surfaceLayer: L.GeoJSON | null = null;
   private surfaceKey: string | null = null;
   private surfaceVisible = true;
   private opacity = 0.85;
 
-  private zoneLayers = new Map<string, L.GeoJSON>();
-  private staticLayers: L.Layer[] = [];
-  private zoneBounds = new Map<string, L.LatLngBounds>();
-  private studyBounds: L.LatLngBounds | null = null;
+  private zoneBounds = new Map<string, maplibregl.LngLatBounds>();
+  private studyBounds: maplibregl.LngLatBounds | null = null;
   private selectedZoneId: string | null = null;
   private zoneViews: ZoneView[] = [];
+  private latestBundle: GeoBundle | null = null;
 
   private readonly onZoneClick?: (zoneId: string) => void;
   private readonly labelEl: HTMLElement | null = null;
+  private readonly hoverPopup: maplibregl.Popup;
   /** A fit requested before the container had a usable size. */
   private pendingFit: { kind: 'study' } | { kind: 'zone'; zoneId: string } | null = null;
 
@@ -68,24 +91,153 @@ export class MapView {
     canvas.className = 'map-canvas';
     options.container.appendChild(canvas);
 
-    this.map = L.map(canvas, {
-      center: MAP_DEFAULT_CENTER,
+    // MapLibre uses [lng, lat], the reverse of Leaflet's [lat, lng].
+    const [lat, lng] = MAP_DEFAULT_CENTER;
+
+    this.map = new maplibregl.Map({
+      container: canvas,
+      center: [lng, lat],
       zoom: MAP_DEFAULT_ZOOM,
-      zoomControl: true,
-      keyboard: true,
       attributionControl: true,
-      // Leaflet's default scroll zoom fights page scrolling on phones.
-      scrollWheelZoom: 'center',
+      style: {
+        version: 8,
+        sources: {
+          'basemap-light': {
+            type: 'raster',
+            tiles: [
+              'https://a.basemaps.cartocdn.com/light_all/{z}/{x}/{y}@2x.png',
+              'https://b.basemaps.cartocdn.com/light_all/{z}/{x}/{y}@2x.png',
+            ],
+            tileSize: 256,
+            attribution: '© CARTO, © OpenStreetMap contributors',
+          },
+          'basemap-satellite': {
+            type: 'raster',
+            tiles: [
+              'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+            ],
+            tileSize: 256,
+            attribution: '© Esri (Maxar, Earthstar Geographics)',
+          },
+          surface: { type: 'geojson', data: EMPTY_FC },
+          water: { type: 'geojson', data: EMPTY_FC },
+          'study-area': { type: 'geojson', data: EMPTY_FC },
+          lease: { type: 'geojson', data: EMPTY_FC },
+          tsf: { type: 'geojson', data: EMPTY_FC },
+          zones: { type: 'geojson', data: EMPTY_FC },
+        },
+        layers: [
+          // 1. Basemaps
+          {
+            id: 'basemap-light-layer',
+            type: 'raster',
+            source: 'basemap-light',
+            layout: { visibility: 'visible' },
+          },
+          {
+            id: 'basemap-satellite-layer',
+            type: 'raster',
+            source: 'basemap-satellite',
+            layout: { visibility: 'none' },
+          },
+          // 2. Classified vector index surface (raster tile layer inserts directly before this)
+          {
+            id: 'surface-fill',
+            type: 'fill',
+            source: 'surface',
+            layout: { visibility: 'visible' },
+            paint: {
+              'fill-color': ['coalesce', ['get', 'color'], '#2c7fb8'],
+              'fill-opacity': this.opacity,
+            },
+          },
+          // 3. Static reference layers (matches original PANES z-order)
+          {
+            id: 'water-fill',
+            type: 'fill',
+            source: 'water',
+            paint: {
+              'fill-color': '#9ecae1',
+              'fill-opacity': 0.55,
+            },
+          },
+          {
+            id: 'study-area-line',
+            type: 'line',
+            source: 'study-area',
+            paint: {
+              'line-color': '#475569',
+              'line-width': 1.5,
+              'line-dasharray': [4, 3],
+            },
+          },
+          {
+            id: 'lease-line',
+            type: 'line',
+            source: 'lease',
+            paint: {
+              'line-color': '#1e293b',
+              'line-width': 2,
+            },
+          },
+          {
+            id: 'tsf-fill',
+            type: 'fill',
+            source: 'tsf',
+            paint: {
+              'fill-color': '#94a3b8',
+              'fill-opacity': 0.35,
+            },
+          },
+          {
+            id: 'tsf-line',
+            type: 'line',
+            source: 'tsf',
+            paint: {
+              'line-color': '#64748b',
+              'line-width': 1.5,
+              'line-dasharray': [2, 2],
+            },
+          },
+          // 4. Interactive zone polygons
+          {
+            id: 'zones-fill',
+            type: 'fill',
+            source: 'zones',
+            paint: {
+              'fill-color': ['coalesce', ['get', '_color'], '#16a34a'],
+              'fill-opacity': ['case', ['==', ['get', '_selected'], true], 0.28, 0.12],
+            },
+          },
+          {
+            id: 'zones-line',
+            type: 'line',
+            source: 'zones',
+            paint: {
+              'line-color': ['coalesce', ['get', '_color'], '#16a34a'],
+              'line-width': ['case', ['==', ['get', '_selected'], true], 3, 1.8],
+            },
+          },
+        ],
+      },
     });
 
-    for (const [name, zIndex] of PANES) {
-      this.map.createPane(name).style.zIndex = String(zIndex);
-    }
+    // Zoom controls (top-left) and metric-only scale bar (bottom-left).
+    this.map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-left');
+    this.map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-left');
 
-    this.basemapLayer = createBasemapLayer(this.basemapId).addTo(this.map);
+    this.hoverPopup = new maplibregl.Popup({
+      closeButton: false,
+      closeOnClick: false,
+      offset: 10,
+    });
 
-    // Metric scale bar only; no imperial units in a scientific context.
-    L.control.scale({ metric: true, imperial: false, position: 'bottomleft' }).addTo(this.map);
+    this.map.on('load', () => {
+      this.loaded = true;
+      this.bindInteractions();
+      for (const fn of this.readyQueue) fn();
+      this.readyQueue = [];
+    });
 
     if (options.cornerLabel !== undefined) {
       const label = document.createElement('div');
@@ -94,6 +246,46 @@ export class MapView {
       this.labelEl = label;
       this.setCornerLabel(options.cornerLabel);
     }
+  }
+
+  private whenReady(fn: () => void): void {
+    if (this.loaded) fn();
+    else this.readyQueue.push(fn);
+  }
+
+  private bindInteractions(): void {
+    // Zone click & hover tooltip
+    this.map.on('click', 'zones-fill', (e) => {
+      const zoneId = e.features?.[0]?.properties?.zone_id;
+      if (typeof zoneId === 'string') {
+        this.onZoneClick?.(zoneId);
+      }
+    });
+
+    this.map.on('mousemove', 'zones-fill', (e) => {
+      this.map.getCanvas().style.cursor = 'pointer';
+      const name = e.features?.[0]?.properties?._name;
+      if (name) {
+        this.hoverPopup.setLngLat(e.lngLat).setText(String(name)).addTo(this.map);
+      }
+    });
+
+    this.map.on('mouseleave', 'zones-fill', () => {
+      this.map.getCanvas().style.cursor = '';
+      this.hoverPopup.remove();
+    });
+
+    // TSF hover tooltip (display only)
+    this.map.on('mousemove', 'tsf-fill', (e) => {
+      this.hoverPopup
+        .setLngLat(e.lngLat)
+        .setText('Tailings storage facility (display only)')
+        .addTo(this.map);
+    });
+
+    this.map.on('mouseleave', 'tsf-fill', () => {
+      this.hoverPopup.remove();
+    });
   }
 
   setCornerLabel(text: string): void {
@@ -105,20 +297,16 @@ export class MapView {
   setBasemap(id: BasemapId): void {
     if (id === this.basemapId) return;
     this.basemapId = id;
-    this.map.removeLayer(this.basemapLayer);
-    this.basemapLayer = createBasemapLayer(id).addTo(this.map);
+    const isLight = id === 'light';
+    this.whenReady(() => {
+      this.map.setLayoutProperty('basemap-light-layer', 'visibility', isLight ? 'visible' : 'none');
+      this.map.setLayoutProperty('basemap-satellite-layer', 'visibility', isLight ? 'none' : 'visible');
+    });
   }
 
-  /** Draw the boundary layers. Safe to call again when zones change. */
-  /**
-   * Leaflet cannot fit bounds in a container with no layout size: getBoundsZoom
-   * returns a nonsense zoom, the view ends up invalid, and the map then draws
-   * neither tiles nor vectors. Defer the fit until invalidate() reports a real
-   * size instead of poisoning the view.
-   */
   private hasSize(): boolean {
-    const size = this.map.getSize();
-    return size.x > 0 && size.y > 0;
+    const rect = this.map.getContainer().getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0;
   }
 
   private applyFit(fit: { kind: 'study' } | { kind: 'zone'; zoneId: string }): void {
@@ -129,75 +317,76 @@ export class MapView {
     this.pendingFit = null;
 
     if (fit.kind === 'study') {
-      if (this.studyBounds?.isValid()) {
-        this.map.fitBounds(this.studyBounds, { padding: [16, 16] });
+      if (this.studyBounds) {
+        this.map.fitBounds(this.studyBounds, { padding: 16, duration: 0 });
       }
       return;
     }
     const bounds = this.zoneBounds.get(fit.zoneId);
-    if (bounds?.isValid()) {
-      this.map.fitBounds(bounds, { padding: [32, 32], maxZoom: 15 });
+    if (bounds) {
+      this.map.fitBounds(bounds, { padding: 32, maxZoom: 15, duration: 300 });
     }
   }
 
-  setGeo(bundle: GeoBundle, zoneViews: ZoneView[]): void {
-    for (const layer of this.staticLayers) this.map.removeLayer(layer);
-    for (const layer of this.zoneLayers.values()) this.map.removeLayer(layer);
-    this.staticLayers = [];
-    this.zoneLayers.clear();
-    this.zoneBounds.clear();
-    this.zoneViews = zoneViews;
+  private buildZonesFeatureCollection(): GeoJSON.FeatureCollection {
+    if (!this.latestBundle) return EMPTY_FC;
+    const drawn = new Map(this.zoneViews.filter((z) => z.drawn).map((z) => [z.id, z]));
+    const features: GeoJSON.Feature[] = [];
 
-    const water = createWaterLayer(bundle).addTo(this.map);
-    const studyArea = createStudyAreaLayer(bundle).addTo(this.map);
-    const lease = createLeaseLayer(bundle).addTo(this.map);
-    this.staticLayers = [water, studyArea, lease];
-
-    const tsf = createTsfLayer(bundle);
-    if (tsf) {
-      tsf.addTo(this.map);
-      tsf.bindTooltip('Tailings storage facility (display only)', {
-        sticky: true,
-        direction: 'top',
-      });
-      this.staticLayers.push(tsf);
-    }
-
-    this.studyBounds = studyArea.getBounds();
-    this.applyFit({ kind: 'study' });
-
-    // Pending zones are never drawn.
-    const drawn = new Map(zoneViews.filter((z) => z.drawn).map((z) => [z.id, z]));
-    for (const feature of bundle.zones.features ?? []) {
+    for (const feature of this.latestBundle.zones.features ?? []) {
       const zoneId = feature.properties?.zone_id;
       const zone = zoneId ? drawn.get(zoneId) : undefined;
       if (!zone || !zoneId) continue;
 
-      const layer = L.geoJSON(feature, {
-        pane: 'zonePane',
-        style: () => zoneStyle(zone, zoneId === this.selectedZoneId),
-        onEachFeature: (_f, lyr) => {
-          lyr.on('click', () => this.onZoneClick?.(zoneId));
-          if (lyr instanceof L.Path) {
-            lyr.getElement()?.setAttribute('role', 'button');
-          }
-        },
-      }).addTo(this.map);
+      const bounds = computeBounds(feature);
+      if (bounds) this.zoneBounds.set(zoneId, bounds);
 
-      // A title gives the polygon a hover name without a Leaflet popup.
-      layer.bindTooltip(zone.name, { sticky: true, direction: 'top', opacity: 0.95 });
-      this.zoneLayers.set(zoneId, layer);
-      this.zoneBounds.set(zoneId, layer.getBounds());
+      features.push({
+        ...feature,
+        properties: {
+          ...feature.properties,
+          _name: zone.name,
+          _color: (zone as { color?: string }).color ?? '#16a34a',
+          _selected: zoneId === this.selectedZoneId,
+        },
+      });
     }
+
+    return { type: 'FeatureCollection', features };
+  }
+
+  setGeo(bundle: GeoBundle, zoneViews: ZoneView[]): void {
+    this.latestBundle = bundle;
+    this.zoneViews = zoneViews;
+    this.zoneBounds.clear();
+
+    const bundleAny = bundle as Record<string, GeoJSON.GeoJSON | undefined>;
+    this.studyBounds = computeBounds(bundleAny.studyArea ?? bundle.zones);
+    const zonesFc = this.buildZonesFeatureCollection();
+
+    this.whenReady(() => {
+      const setSource = (id: string, data: GeoJSON.GeoJSON | undefined) => {
+        const src = this.map.getSource(id) as maplibregl.GeoJSONSource | undefined;
+        src?.setData(data ?? EMPTY_FC);
+      };
+
+      setSource('water', bundleAny.water);
+      setSource('study-area', bundleAny.studyArea);
+      setSource('lease', bundleAny.lease);
+      setSource('tsf', bundleAny.tsf);
+      setSource('zones', zonesFc);
+      this.applyFit({ kind: 'study' });
+    });
   }
 
   setSelectedZone(zoneId: string | null): void {
     if (this.selectedZoneId === zoneId) return;
     this.selectedZoneId = zoneId;
-    for (const [id, layer] of this.zoneLayers) {
-      const zone = this.zoneViews.find((z) => z.id === id);
-      if (zone) layer.setStyle(zoneStyle(zone, id === zoneId));
-    }
+    const zonesFc = this.buildZonesFeatureCollection();
+    this.whenReady(() => {
+      const src = this.map.getSource('zones') as maplibregl.GeoJSONSource | undefined;
+      src?.setData(zonesFc);
+    });
   }
 
   fitZone(zoneId: string): void {
@@ -211,30 +400,41 @@ export class MapView {
   /** Add, replace or remove the index raster according to the tile state. */
   setTile(tileState: TileState): void {
     const url = tileState.status === 'ready' ? tileState.tile?.urlTemplate ?? null : null;
-
     if (url === this.rasterUrl) return;
     this.rasterUrl = url;
 
-    if (this.rasterLayer) {
-      this.map.removeLayer(this.rasterLayer);
-      this.rasterLayer = null;
-    }
-    if (!url) return;
+    this.whenReady(() => {
+      if (this.map.getLayer('index-raster-layer')) {
+        this.map.removeLayer('index-raster-layer');
+      }
+      if (this.map.getSource('index-raster')) {
+        this.map.removeSource('index-raster');
+      }
+      if (!url) return;
 
-    this.rasterLayer = L.tileLayer(url, {
-      pane: 'rasterPane',
-      opacity: this.opacity,
-      attribution: tileState.tile?.attribution,
-      maxZoom: 19,
-    }).addTo(this.map);
+      this.map.addSource('index-raster', {
+        type: 'raster',
+        tiles: [url],
+        tileSize: 256,
+        attribution: tileState.tile?.attribution,
+        maxzoom: 19,
+      });
+
+      // Insert right below the vector surface layer
+      this.map.addLayer(
+        {
+          id: 'index-raster-layer',
+          type: 'raster',
+          source: 'index-raster',
+          paint: { 'raster-opacity': this.opacity },
+        },
+        'surface-fill',
+      );
+    });
   }
 
   /**
    * Draw the classified vector index surface.
-   *
-   * Rebuilt only when the index-year actually changes; opacity and visibility
-   * are applied in place, because re-parsing a few thousand polygons on every
-   * slider nudge would stutter.
    */
   setSurface(state: SurfaceState): void {
     const surface = state.status === 'ready' ? state.surface : null;
@@ -242,40 +442,60 @@ export class MapView {
     if (key === this.surfaceKey) return;
     this.surfaceKey = key;
 
-    if (this.surfaceLayer) {
-      this.map.removeLayer(this.surfaceLayer);
-      this.surfaceLayer = null;
-    }
-    if (!surface) return;
+    this.whenReady(() => {
+      const src = this.map.getSource('surface') as maplibregl.GeoJSONSource | undefined;
+      if (!surface) {
+        src?.setData(EMPTY_FC);
+        return;
+      }
 
-    this.surfaceLayer = createSurfaceLayer(surface.geojson, surface.classes, this.opacity);
-    if (this.surfaceVisible) this.surfaceLayer.addTo(this.map);
+      src?.setData(surface.geojson);
+
+      // Build a MapLibre match expression from surface.classes if present
+      const classes = surface.classes as Array<{ value?: number; class?: number; color: string }> | undefined;
+      if (Array.isArray(classes) && classes.length > 0) {
+        const matchExpr: unknown[] = ['match', ['get', 'class']];
+        for (let i = 0; i < classes.length; i++) {
+          const c = classes[i];
+          matchExpr.push(c.class ?? c.value ?? i, c.color);
+        }
+        matchExpr.push('#2c7fb8');
+        this.map.setPaintProperty('surface-fill', 'fill-color', matchExpr as maplibregl.ExpressionSpecification);
+      }
+
+      this.map.setLayoutProperty('surface-fill', 'visibility', this.surfaceVisible ? 'visible' : 'none');
+      this.map.setPaintProperty('surface-fill', 'fill-opacity', this.opacity);
+    });
   }
 
   setSurfaceVisible(visible: boolean): void {
     if (visible === this.surfaceVisible) return;
     this.surfaceVisible = visible;
-    if (!this.surfaceLayer) return;
-    if (visible) this.surfaceLayer.addTo(this.map);
-    else this.map.removeLayer(this.surfaceLayer);
+    this.whenReady(() => {
+      this.map.setLayoutProperty('surface-fill', 'visibility', visible ? 'visible' : 'none');
+    });
   }
 
   setRasterOpacity(opacity: number): void {
     this.opacity = opacity;
-    this.rasterLayer?.setOpacity(opacity);
-    this.surfaceLayer?.setStyle({ fillOpacity: opacity, opacity });
+    this.whenReady(() => {
+      if (this.map.getLayer('index-raster-layer')) {
+        this.map.setPaintProperty('index-raster-layer', 'raster-opacity', opacity);
+      }
+      this.map.setPaintProperty('surface-fill', 'fill-opacity', opacity);
+    });
   }
 
   /** Call whenever the frame changes size: panels opening, compare toggling. */
   invalidate(): void {
-    this.map.invalidateSize({ animate: false });
-    // The first real layout is also the first chance to honour a deferred fit.
+    this.map.resize();
     if (this.pendingFit && this.hasSize()) {
       this.applyFit(this.pendingFit);
     }
   }
 
   destroy(): void {
+    this.hoverPopup.remove();
     this.map.remove();
     this.labelEl?.remove();
   }
