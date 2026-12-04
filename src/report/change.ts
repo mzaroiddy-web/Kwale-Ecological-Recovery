@@ -42,9 +42,9 @@ export interface ChangeReport {
   anyLowQuality: boolean;
 }
 
-function lowQuality(row: StatRow | undefined): boolean {
+function lowQuality(row: StatRow | undefined, threshold: number): boolean {
   if (!row || row.totalPixels <= 0) return false;
-  return row.validPixels / row.totalPixels < LOW_QUALITY_THRESHOLD;
+  return row.validPixels / row.totalPixels < threshold;
 }
 
 function forestMeanFor(rows: StatRow[], year: number, referenceIds: Set<string>): number | null {
@@ -65,6 +65,7 @@ export interface ChangeInput {
 
 export function buildChangeReport(input: ChangeInput): ChangeReport {
   const { index, fromYear, toYear, zones } = input;
+  const threshold = input.meta?.lowQualityThreshold ?? LOW_QUALITY_THRESHOLD;
   const rows = input.rows.filter((r) => r.index === index);
   const usedRows = rows.filter((r) => r.year === fromYear || r.year === toYear);
 
@@ -95,8 +96,8 @@ export function buildChangeReport(input: ChangeInput): ChangeReport {
       change,
       relativeChange:
         change !== null && fromMean !== null && fromMean !== 0 ? change / fromMean : null,
-      fromLowQuality: lowQuality(from),
-      toLowQuality: lowQuality(to),
+      fromLowQuality: lowQuality(from, threshold),
+      toLowQuality: lowQuality(to, threshold),
       fromForestRatio,
       toForestRatio,
       forestRatioChange:
