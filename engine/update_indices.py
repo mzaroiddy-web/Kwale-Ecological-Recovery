@@ -1,17 +1,13 @@
 """Kwale Dune Recovery Monitor - Earth Engine engine (scheduled run).
 
-Computes yearly dry-season NDVI/SAVI composites from Landsat 5/7/8/9 Collection 2
-Level-2, zone statistics, scene lists and inferred rehabilitation years, writes
-public/data/{stats,scenes,meta}.json and classified vector index layers to
+Computes yearly dry-season NDVI/SAVI/LST composites from Landsat 5/7/8/9 Collection 2
+Level-2, annual CHIRPS v2.0 rainfall anomalies (vs. 1991-2020 climatology), zone
+statistics, scene lists and inferred rehabilitation years. Writes
+public/data/{stats,scenes,chirps,meta}.json and classified vector index layers to
 public/data/index_vectors/<INDEX>/<year>.geojson.
 
 Geometries are read from the same public/data/*.geojson the front end uses, so the
 two cannot drift apart and no Earth Engine asset or staging bucket is required.
-
-The index layers are vector, not raster: each composite is binned into the seven
-palette classes and vectorised. Drawn without outlines they read like a raster,
-weigh ~90 KB gzipped, need no tile server or Cloud Storage bucket, and leave zone
-clicks and pop-ups working because the shading layer is non-interactive.
 
 Usage:  python engine/update_indices.py [incremental|full]
 Env:    EE_PROJECT (e.g. environmental-audit-499215) - required, no default
@@ -40,12 +36,28 @@ LOW_QUALITY = 0.7                          # valid-pixel fraction below which a 
 REHAB_RISE = 0.1                           # NDVI a zone must gain above its minimum to count
 REHAB_SUSTAIN = 2                          # ...and hold for this many consecutive years
 BASELINE_YEARS = (2000, 2012)              # pre-mining reference window for the baseline ratio
-PALETTE = ["8C510A", "D8B365", "F6E8C3", "C7E9C0", "74C476", "238B45", "00441B"]
-VIS = {"NDVI": {"min": -0.1, "max": 0.9, "palette": PALETTE},
-       "SAVI": {"min": -0.1, "max": 1.0, "palette": PALETTE}}
+
+INDICES = ("NDVI", "SAVI", "LST")
+VEG_PALETTE = ["8C510A", "D8B365", "F6E8C3", "C7E9C0", "74C476", "238B45", "00441B"]
+LST_PALETTE = ["2B83BA", "67A9CF", "ABDDA4", "FEE08B", "FDAE61", "F46D43", "D73027"]
+VIS = {
+    "NDVI": {"min": -0.1, "max": 0.9, "palette": VEG_PALETTE},
+    "SAVI": {"min": -0.1, "max": 1.0, "palette": VEG_PALETTE},
+    "LST":  {"min": 24.0, "max": 38.0, "palette": LST_PALETTE},
+}
+
 KEEP = ["system:time_start", "LANDSAT_PRODUCT_ID", "DATE_ACQUIRED", "CLOUD_COVER", "SPACECRAFT_ID"]
-COLLECTIONS = {"LT05": "LANDSAT/LT05/C02/T1_L2", "LE07": "LANDSAT/LE07/C02/T1_L2",
-               "LC08": "LANDSAT/LC08/C02/T1_L2", "LC09": "LANDSAT/LC09/C02/T1_L2"}
+COLLECTIONS = {
+    "LT05": "LANDSAT/LT05/C02/T1_L2",
+    "LE07": "LANDSAT/LE07/C02/T1_L2",
+    "LC08": "LANDSAT/LC08/C02/T1_L2",
+    "LC09": "LANDSAT/LC09/C02/T1_L2",
+}
+
+# ---- CHIRPS rainfall anomaly configuration ----
+CHIRPS_COLLECTION = "UCSB-CHG/CHIRPS/DAILY"
+CHIRPS_CLIM_YEARS = (1991, 2020)           # 30-year WMO standard normal baseline
+CHIRPS_SCALE = 5566                        # native ~0.05 deg CHIRPS grid
 
 # ---- vector index layers (display only; statistics stay at 30 m) ----
 ANALYSIS_SCALE = 30                        # native Landsat grid, used inside the zones
@@ -62,8 +74,10 @@ def init():
         creds = ee.ServiceAccountCredentials(json.loads(key)["client_email"], key_data=key)
     else:
         import google.auth
-        creds, _ = google.auth.default(scopes=["https://www.googleapis.com/auth/earthengine",
-                                               "https://www.googleapis.com/auth/cloud-platform"])
+        creds, _ = google.auth.default(scopes=[
+            "https://www.googleapis.com/auth/earthengine",
+            "https://www.googleapis.com/auth/cloud-platform",
+        ])
     ee.Initialize(creds, project=PROJECT)
 
 
@@ -83,34 +97,49 @@ zones_geom = zones_raw.geometry()
 land = ee.Image(1).paint(water, 0).selfMask()          # water bodies masked
 
 
-def mask_scale(img):
+def cloud_clear_mask(img):
     qa = img.select("QA_PIXEL")
     clear = (qa.bitwiseAnd(1 << 1).eq(0)                 # dilated cloud
              .And(qa.bitwiseAnd(1 << 2).eq(0))           # cirrus (OLI only)
              .And(qa.bitwiseAnd(1 << 3).eq(0))           # cloud
              .And(qa.bitwiseAnd(1 << 4).eq(0)))          # cloud shadow
-    sr = img.select("SR_B.").multiply(0.0000275).add(-0.2)
-    return sr.updateMask(clear).updateMask(img.select("QA_RADSAT").eq(0))
+    return clear.And(img.select("QA_RADSAT").eq(0))
 
 
-def prep_tm(img):                                        # Landsat 5/7: red B3, NIR B4
-    sr = mask_scale(img)
+def scale_lst(img, st_band, clear_mask):
+    """USGS Collection 2 Level-2 surface temperature -> Celsius."""
+    lst = img.select(st_band).multiply(0.00341802).add(149.0).subtract(273.15).rename("LST")
+    valid_range = lst.gt(10.0).And(lst.lt(65.0))
+    return lst.updateMask(clear_mask).updateMask(valid_range)
+
+
+def prep_tm(img):                                        # Landsat 5/7: red B3, NIR B4, thermal ST_B6
+    clear = cloud_clear_mask(img)
+    sr = img.select("SR_B.").multiply(0.0000275).add(-0.2).updateMask(clear)
     red, nir = sr.select("SR_B3"), sr.select("SR_B4")
     if HARMONISE:
         red, nir = red.multiply(0.9047).add(0.0061), nir.multiply(0.8462).add(0.0412)
-    return ee.Image(ee.Image.cat(red.rename("red"), nir.rename("nir")).copyProperties(img, KEEP))
+    lst = scale_lst(img, "ST_B6", clear)
+    return ee.Image(ee.Image.cat(red.rename("red"), nir.rename("nir"), lst).copyProperties(img, KEEP))
 
 
-def prep_oli(img):                                       # Landsat 8/9: red B4, NIR B5
-    sr = mask_scale(img)
-    return ee.Image(ee.Image.cat(sr.select("SR_B4").rename("red"),
-                                 sr.select("SR_B5").rename("nir")).copyProperties(img, KEEP))
+def prep_oli(img):                                       # Landsat 8/9: red B4, NIR B5, thermal ST_B10
+    clear = cloud_clear_mask(img)
+    sr = img.select("SR_B.").multiply(0.0000275).add(-0.2).updateMask(clear)
+    lst = scale_lst(img, "ST_B10", clear)
+    return ee.Image(ee.Image.cat(
+        sr.select("SR_B4").rename("red"),
+        sr.select("SR_B5").rename("nir"),
+        lst,
+    ).copyProperties(img, KEEP))
 
 
 def add_indices(img):
     ndvi = img.normalizedDifference(["nir", "red"]).rename("NDVI")
-    savi = img.expression("1.5 * (N - R) / (N + R + 0.5)",
-                          {"N": img.select("nir"), "R": img.select("red")}).rename("SAVI")
+    savi = img.expression(
+        "1.5 * (N - R) / (N + R + 0.5)",
+        {"N": img.select("nir"), "R": img.select("red")},
+    ).rename("SAVI")
     return img.addBands([ndvi, savi])
 
 
@@ -131,8 +160,8 @@ landsat = landsat.map(add_indices)
 def composite(y):
     y = ee.Number(y)
     c = landsat.filter(ee.Filter.calendarRange(y, y, "year"))
-    empty = ee.Image.constant([0, 0]).rename(["NDVI", "SAVI"]).updateMask(ee.Image(0))
-    img = ee.Image(ee.Algorithms.If(c.size().gt(0), c.select(["NDVI", "SAVI"]).median(), empty))
+    empty = ee.Image.constant([0, 0, 0]).rename(list(INDICES)).updateMask(ee.Image(0))
+    img = ee.Image(ee.Algorithms.If(c.size().gt(0), c.select(list(INDICES)).median(), empty))
     return img.toFloat().updateMask(land).clip(region).set({"year": y, "n_scenes": c.size()})
 
 
@@ -149,12 +178,7 @@ def year_stats(y):
 
 
 def fetch_year_stats(years):
-    """One request per year.
-
-    Mapping reduceRegions over every year in a single request trips Earth Engine's
-    "Too many concurrent aggregations" limit, so the years are fetched one at a
-    time. The numbers are identical; only the request shape differs.
-    """
+    """One request per year to avoid Earth Engine concurrent aggregation limits."""
     feats = []
     for y in years:
         for attempt in (1, 2, 3):
@@ -172,14 +196,80 @@ def fetch_year_stats(years):
 
 
 # ---------------------------------------------------------------------------
+# CHIRPS annual rainfall & anomaly (%)
+# ---------------------------------------------------------------------------
+
+def classify_rainfall_regime(anom_pct):
+    if anom_pct <= -25:
+        return "Severe Drought"
+    if anom_pct <= -15:
+        return "Moderate Drought"
+    if anom_pct <= -5:
+        return "Below Normal"
+    if anom_pct >= 25:
+        return "Very Wet (El Niño / pIOD)"
+    if anom_pct >= 10:
+        return "Moderately Wet"
+    if anom_pct >= 5:
+        return "Slightly Wet"
+    return "Near Normal"
+
+
+def fetch_chirps_series(years):
+    """Annual CHIRPS rainfall (mm) and anomaly (%) vs 1991-2020 climatology over the study area."""
+    chirps = ee.ImageCollection(CHIRPS_COLLECTION).filterBounds(region)
+    c_start, c_end = CHIRPS_CLIM_YEARS
+    n_clim_years = c_end - c_start + 1
+    clim_img = (chirps.filterDate(f"{c_start}-01-01", f"{c_end}-12-31")
+                .sum().divide(n_clim_years).rename("clim_mm"))
+
+    clim_mean = clim_img.reduceRegion(
+        reducer=ee.Reducer.mean(), geometry=region, scale=CHIRPS_SCALE, maxPixels=1e9
+    ).getInfo().get("clim_mm")
+
+    if not clim_mean:
+        return []
+
+    def year_feature(y):
+        y = ee.Number(y)
+        start = ee.Date.fromYMD(y, 1, 1)
+        end = start.advance(1, "year")
+        rain_img = chirps.filterDate(start, end).sum().rename("rain_mm")
+        stats = rain_img.reduceRegion(
+            reducer=ee.Reducer.mean(), geometry=region, scale=CHIRPS_SCALE, maxPixels=1e9
+        )
+        return ee.Feature(None, {"year": y.toInt(), "rain_mm": stats.get("rain_mm")})
+
+    fc = ee.FeatureCollection(ee.List(years).map(year_feature)).getInfo()["features"]
+    series = []
+    for f in fc:
+        p = f["properties"]
+        rain_mm = p.get("rain_mm")
+        if rain_mm is None:
+            continue
+        anom_pct = ((rain_mm - clim_mean) / clim_mean) * 100.0
+        series.append({
+            "year": int(p["year"]),
+            "rainfallMm": round(rain_mm, 1),
+            "climMm": round(clim_mean, 1),
+            "anomalyPct": round(anom_pct, 2),
+            "regime": classify_rainfall_regime(anom_pct),
+        })
+    series.sort(key=lambda r: r["year"])
+    print(f"CHIRPS: {len(series)} annual records fetched (baseline {clim_mean:.1f} mm/yr)")
+    return series
+
+
+# ---------------------------------------------------------------------------
 # vector index layers
 # ---------------------------------------------------------------------------
 
 def class_breaks(index):
     """Lower edge of each palette class across the index display domain."""
     lo, hi = VIS[index]["min"], VIS[index]["max"]
-    step = (hi - lo) / len(PALETTE)
-    return [lo + step * i for i in range(len(PALETTE))]
+    n_classes = len(VIS[index]["palette"])
+    step = (hi - lo) / n_classes
+    return [lo + step * i for i in range(n_classes)]
 
 
 def classify(img, index):
@@ -202,13 +292,7 @@ def round_geometry(geom, nd=COORD_PRECISION):
 
 
 def vectorise(classed, geometry, scale):
-    """Classified pixels to polygons, with display-only tidying.
-
-    Single-pixel speckle is dropped and the survivors are simplified at half the
-    cut scale. Both are cosmetic: they shrink the file by about a third, remove
-    noise no one could read anyway, and never touch the statistics, which are
-    reduced from the 30 m raster independently of this layer.
-    """
+    """Classified pixels to polygons, with display-only tidying."""
     vec = classed.reduceToVectors(geometry=geometry, scale=scale, geometryType="polygon",
                                   eightConnected=False, labelProperty="c",
                                   maxPixels=1e9, crs=CRS)
@@ -219,12 +303,7 @@ def vectorise(classed, geometry, scale):
 
 
 def vector_features(classed, geometry, scale):
-    """Vectorise one extent, falling back to a coarser scale if it fragments too far.
-
-    reduceToVectors is fetched with getInfo, which aborts past 5000 elements; a
-    cloud-speckled year can fragment well beyond that, so the coarser retry keeps
-    a thin year from failing the whole run.
-    """
+    """Vectorise one extent, falling back to a coarser scale if it fragments too far."""
     attempts = [scale] + [s for s in (FALLBACK_SCALE, FALLBACK_SCALE * 2) if s > scale]
     for i, attempt_scale in enumerate(attempts):
         last = i == len(attempts) - 1
@@ -236,9 +315,6 @@ def vector_features(classed, geometry, scale):
             if not last:
                 print(f"      fragmented at {attempt_scale} m, retrying at {attempts[i + 1]} m")
                 continue
-            # A year too speckled to vectorise is a display gap, not a failure:
-            # the statistics are unaffected and the map reports no layer. Failing
-            # here would throw away a long run over one cloudy season.
             print(f"      still fragmented at {attempt_scale} m - skipping this layer")
             return [], attempt_scale
         feats = [{"type": "Feature",
@@ -250,20 +326,17 @@ def vector_features(classed, geometry, scale):
 
 
 def write_vector_layer(index, year):
-    """One GeoJSON per index-year: coarse study-area context plus 30 m zone detail.
-
-    Features carry only the palette class (c) and the scale they were cut at (r).
-    The front end draws the context first and the zone detail over it, both with
-    no stroke, so the pair reads as a continuous surface.
-    """
+    """One GeoJSON per index-year: coarse study-area context plus 30 m zone detail."""
     classed = classify(composite(year).select(index), index)
     context, context_scale = vector_features(classed, region, CONTEXT_SCALE)
     detail, detail_scale = vector_features(classed, zones_geom, ANALYSIS_SCALE)
 
-    payload = {"type": "FeatureCollection",
-               "index": index, "year": year,
-               "contextScaleM": context_scale, "detailScaleM": detail_scale,
-               "features": context + detail}
+    payload = {
+        "type": "FeatureCollection",
+        "index": index, "year": year,
+        "contextScaleM": context_scale, "detailScaleM": detail_scale,
+        "features": context + detail,
+    }
 
     path = os.path.join(OUT, VECTOR_DIR, index)
     os.makedirs(path, exist_ok=True)
@@ -273,9 +346,11 @@ def write_vector_layer(index, year):
     size_kb = os.path.getsize(target) / 1024
     print(f"   {index} {year}: {len(context)} context + {len(detail)} zone polygons, "
           f"{size_kb:.0f} KB")
-    return {"index": index, "year": year, "polygons": len(context) + len(detail),
-            "contextScaleM": context_scale, "detailScaleM": detail_scale,
-            "sizeKb": round(size_kb, 1)}
+    return {
+        "index": index, "year": year, "polygons": len(context) + len(detail),
+        "contextScaleM": context_scale, "detailScaleM": detail_scale,
+        "sizeKb": round(size_kb, 1),
+    }
 
 
 def good_series(rows, zone_id, index):
@@ -288,16 +363,7 @@ def good_series(rows, zone_id, index):
 
 
 def detect_rehab_year(rows, zone_id):
-    """First year after the NDVI minimum from which recovery is sustained.
-
-    The zone must gain at least REHAB_RISE above its own minimum and hold that
-    for REHAB_SUSTAIN consecutive years, both of good quality. Requiring the
-    gain to persist stops a single wet season, or a cloud artefact, from being
-    read as the start of rehabilitation.
-
-    Returns None when no such year exists, which is the honest answer for a
-    zone still being stripped or only just past its trough.
-    """
+    """First year after the NDVI minimum from which recovery is sustained."""
     series = good_series(rows, zone_id, "NDVI")
     if len(series) < REHAB_SUSTAIN + 1:
         return None
@@ -315,17 +381,12 @@ def detect_rehab_year(rows, zone_id):
 
 
 def baseline_means(rows, zone_ids):
-    """Each zone's own pre-mining mean, per index, over good-quality years.
-
-    The reference forests are closed-canopy and the dune blocks never were, so a
-    ratio against the forests understates recovery. This gives the alternative
-    denominator: what the zone itself looked like before it was mined.
-    """
+    """Each zone's own pre-mining mean, per index, over good-quality years."""
     lo, hi = BASELINE_YEARS
     out = {}
     for zid in zone_ids:
         per_index = {}
-        for index in ("NDVI", "SAVI"):
+        for index in INDICES:
             values = [v for y, v in good_series(rows, zid, index) if lo <= y <= hi]
             if values:
                 per_index[index] = round(sum(values) / len(values), 6)
@@ -335,12 +396,7 @@ def baseline_means(rows, zone_ids):
 
 
 def existing_layers():
-    """Every index-year already on disk, so an incremental run does not drop the rest.
-
-    meta.vectors.available is the front end's manifest: a year missing from it is
-    never requested. Rebuilding it from only the layers this run wrote would hide
-    every other year after an incremental refresh.
-    """
+    """Every index-year already on disk, so an incremental run does not drop the rest."""
     found = {}
     base = os.path.join(OUT, VECTOR_DIR)
     if not os.path.isdir(base):
@@ -369,13 +425,18 @@ def main(mode):
     rows = []
     for f in feats:
         p = f["properties"]
-        for idx in ("NDVI", "SAVI"):
-            rows.append({"zoneId": p["zone_id"], "zoneType": p.get("type"), "year": int(p["year"]),
-                         "index": idx, "mean": p.get(f"{idx}_mean"), "sd": p.get(f"{idx}_stdDev"),
-                         "validPixels": int(p.get(f"{idx}_count") or 0),
-                         "totalPixels": int(p.get("total_count") or 0),
-                         "nScenes": int(p.get("n_scenes") or 0)})
+        for idx in INDICES:
+            rows.append({
+                "zoneId": p["zone_id"], "zoneType": p.get("type"), "year": int(p["year"]),
+                "index": idx, "mean": p.get(f"{idx}_mean"), "sd": p.get(f"{idx}_stdDev"),
+                "validPixels": int(p.get(f"{idx}_count") or 0),
+                "totalPixels": int(p.get("total_count") or 0),
+                "nScenes": int(p.get("n_scenes") or 0),
+            })
     rows.sort(key=lambda r: (r["zoneId"], r["index"], r["year"]))
+
+    # ---- CHIRPS annual rainfall & anomalies ----
+    chirps_series = fetch_chirps_series(years)
 
     # ---- scenes used ----
     sc = ee.FeatureCollection(
@@ -383,7 +444,8 @@ def main(mode):
             lambda img: ee.Feature(None, {
                 "year": ee.Date(img.get("system:time_start")).get("year"),
                 "id": img.get("LANDSAT_PRODUCT_ID"), "date": img.get("DATE_ACQUIRED"),
-                "cloudPct": img.get("CLOUD_COVER"), "sensor": img.get("SPACECRAFT_ID")}))
+                "cloudPct": img.get("CLOUD_COVER"), "sensor": img.get("SPACECRAFT_ID"),
+            }))
     ).getInfo()["features"]
     scenes = {}
     for f in sc:
@@ -400,22 +462,31 @@ def main(mode):
 
     # ---- vector index layers ----
     vector_years = years if mode == "full" else [end_year]
-    print(f"vector index layers ({mode}): {len(vector_years) * 2} layers")
+    print(f"vector index layers ({mode}): {len(vector_years) * len(INDICES)} layers")
     layers = []
     for y in vector_years:
-        for idx in ("NDVI", "SAVI"):
+        for idx in INDICES:
             layers.append(write_vector_layer(idx, y))
 
     lo_hi = {k: [v["min"], v["max"]] for k, v in VIS.items()}
-    classes = {idx: [{"c": i, "min": round(edge, 4),
-                      "max": round(class_breaks(idx)[i + 1], 4) if i + 1 < len(PALETTE)
-                      else lo_hi[idx][1],
-                      "color": "#" + PALETTE[i]}
-                     for i, edge in enumerate(class_breaks(idx))]
-               for idx in VIS}
+    palettes = {k: ["#" + c for c in v["palette"]] for k, v in VIS.items()}
+    classes = {}
+    for idx in VIS:
+        breaks = class_breaks(idx)
+        pal = VIS[idx]["palette"]
+        classes[idx] = [
+            {
+                "c": i,
+                "min": round(edge, 4),
+                "max": round(breaks[i + 1], 4) if i + 1 < len(pal) else lo_hi[idx][1],
+                "color": "#" + pal[i],
+            }
+            for i, edge in enumerate(breaks)
+        ]
 
     meta = {
         "years": years,
+        "indices": list(INDICES),
         "season": {"startMonth": SEASON[0], "endMonth": SEASON[1]},
         "cloudRule": (f"Scenes < {MAX_SCENE_CLOUD}% cloud; QA_PIXEL cloud, cloud shadow, "
                       "dilated cloud and cirrus masked; saturated pixels removed"),
@@ -424,8 +495,15 @@ def main(mode):
         "edgeBufferM": EDGE_BUFFER_M,
         "lowQualityThreshold": LOW_QUALITY,
         "collection": [COLLECTIONS[k] for k in ("LT05", "LE07", "LC08", "LC09") if k != "LE07" or USE_L7],
-        "palette": ["#" + c for c in PALETTE],
+        "palette": ["#" + c for c in VEG_PALETTE],
+        "palettes": palettes,
         "domain": lo_hi,
+        "chirps": {
+            "collection": CHIRPS_COLLECTION,
+            "baselineYears": list(CHIRPS_CLIM_YEARS),
+            "scaleM": CHIRPS_SCALE,
+            "file": "data/chirps.json",
+        },
         "vectors": {
             "urlTemplate": f"data/{VECTOR_DIR}/{{index}}/{{year}}.geojson",
             "classes": classes,
@@ -456,11 +534,17 @@ def main(mode):
     }
 
     os.makedirs(OUT, exist_ok=True)
-    for name, obj in (("stats", {"rows": rows}), ("scenes", scenes), ("meta", meta)):
+    for name, obj in (
+        ("stats", {"rows": rows}),
+        ("scenes", scenes),
+        ("chirps", {"baselineYears": list(CHIRPS_CLIM_YEARS), "rows": chirps_series}),
+        ("meta", meta),
+    ):
         with open(f"{OUT}/{name}.json", "w", encoding="utf-8") as fh:
             json.dump(obj, fh, indent=1)
 
-    print(f"{len(rows)} stat rows, {sum(len(v) for v in scenes.values())} scenes, "
+    print(f"{len(rows)} stat rows, {len(chirps_series)} CHIRPS years, "
+          f"{sum(len(v) for v in scenes.values())} scenes, "
           f"{len(layers)} vector layers; inferred rehab years: {inferred}")
 
 
