@@ -3,10 +3,11 @@
   --surface: #ffffff;
   --border: #d8e2dc;
 }
-body[data-param="ndvi"]   { --accent: #1a664d; }
-body[data-param="savi"]   { --accent: #0d6e8a; }
-body[data-param="lst"]    { --accent: #c84b31; }
-body[data-param="chirps"] { --accent: #1d4ed8; }
+body[data-param="ndvi"]     { --accent: #1a664d; }
+body[data-param="savi"]     { --accent: #0d6e8a; }
+body[data-param="lst"]      { --accent: #c84b31; }
+body[data-param="chirps"]   { --accent: #1d4ed8; }
+body[data-param="forecast"] { --accent: #6d28d9; }
 
 .app-header {
   display: flex;
@@ -43,6 +44,19 @@ body[data-param="chirps"] { --accent: #1d4ed8; }
   color: #fff;
   border-color: var(--accent);
 }
+
+.tab-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.tab-dot.ndvi     { background: #1a664d; }
+.tab-dot.savi     { background: #0d6e8a; }
+.tab-dot.lst      { background: #c84b31; }
+.tab-dot.chirps   { background: #1d4ed8; }
+.tab-dot.forecast { background: #6d28d9; }
+.nav-tab.active .tab-dot { background: #ffffff; }
 
 .param-portal-grid {
   display: grid;
