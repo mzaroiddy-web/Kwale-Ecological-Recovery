@@ -6,6 +6,7 @@
  * instance of this class.
  */
 
+import { buildSurfaceColorExpression } from './layers';
 import maplibregl from 'maplibre-gl';
 import { MAP_DEFAULT_CENTER, MAP_DEFAULT_ZOOM } from '../config/app';
 import type { GeoBundle } from '../services/geoData';
@@ -436,6 +437,10 @@ export class MapView {
   /**
    * Draw the classified vector index surface.
    */
+  /**
+   * Draw the classified vector index surface (NDVI, SAVI, or LST).
+   * Clears and hides the layer when CHIRPS is active or no surface is available.
+   */
   setSurface(state: SurfaceState): void {
     const surface = state.status === 'ready' ? state.surface : null;
     const key = surface ? `${surface.index}:${surface.year}` : null;
@@ -444,10 +449,25 @@ export class MapView {
 
     this.whenReady(() => {
       const src = this.map.getSource('surface') as maplibregl.GeoJSONSource | undefined;
-      if (!surface) {
+
+      if (!surface || surface.index === 'CHIRPS') {
         src?.setData(EMPTY_FC);
+        this.map.setLayoutProperty('surface-fill', 'visibility', 'none');
         return;
       }
+
+      src?.setData(surface.geojson as GeoJSON.GeoJSON);
+
+      const fillColor = buildSurfaceColorExpression(surface.index, surface.classes);
+      this.map.setPaintProperty('surface-fill', 'fill-color', fillColor);
+      this.map.setLayoutProperty(
+        'surface-fill',
+        'visibility',
+        this.surfaceVisible ? 'visible' : 'none',
+      );
+      this.map.setPaintProperty('surface-fill', 'fill-opacity', this.opacity);
+    });
+  }
 
       src?.setData(surface.geojson);
 
