@@ -2,14 +2,8 @@
  * A chart in the analysis panel: a static preview that opens the interactive
  * version when clicked.
  *
- * Nothing in the panel responds to hovering, and clicking it does not change
- * the selected year. At panel width a crosshair and a seven-row tooltip are
- * more noise than help, and a stray click silently moving the year is worse.
- * The panel answers "what is the shape of this?"; the enlarged view answers
- * "what exactly happened in 2014?".
- *
- * All interaction therefore lives in ChartModal: crosshair, tooltip,
- * click-to-select-a-year, legend toggles, keyboard, zoom and the downloads.
+ * All interaction lives in ChartModal: crosshair, tooltip, click-to-select-a-year,
+ * legend toggles, keyboard, zoom and the downloads.
  */
 
 import type { AppController } from '../state/controller';
@@ -33,8 +27,6 @@ export function createChartFrame(
   const captionEl = el('figcaption', { class: 'figure-caption' });
   const summaryEl = el('p', { class: 'figure-summary' });
 
-  // A labelled button, not just an icon: the panel chart is static, so the
-  // way to the interactive version has to be obvious rather than discovered.
   const enlargeButton = el('button', {
     type: 'button',
     class: 'chart-enlarge',
@@ -46,8 +38,6 @@ export function createChartFrame(
     ENLARGE_LABEL,
   );
 
-  // The plot is one big control: clicking or pressing Enter opens the
-  // interactive view. It is not a figure you can poke at in place.
   const plotHost = el('div', {
     class: 'figure-plot chart-static',
     role: 'button',
@@ -59,7 +49,6 @@ export function createChartFrame(
     openChartModal(controller, spec, enlargeButton);
   }
 
-  // A second, inline way in, under the chart where the eye finishes.
   const enlargeLink = el('button', {
     type: 'button',
     class: 'chart-enlarge-link',
@@ -87,7 +76,6 @@ export function createChartFrame(
     return {
       width: Math.max(260, plotHost.clientWidth || 360),
       hidden: state.hiddenZoneIds,
-      // Only the selected zone is emphasised here; there is no hover state.
       emphasis: state.selectedZoneId,
       yearRange: null,
       lowQualityMode: 'ring',
@@ -100,7 +88,12 @@ export function createChartFrame(
   function renderLegend(opts: ChartRenderOptions): void {
     const all = spec.series({ ...opts, hidden: new Set<string>() });
     if (all.length === 0) {
-      replace(legend, [el('span', { class: 'key', text: 'No zones drawn' })]);
+      replace(legend, [
+        el('span', {
+          class: 'key',
+          text: opts.index === 'CHIRPS' ? 'No rainfall records' : 'No zones drawn',
+        }),
+      ]);
       return;
     }
 
@@ -112,12 +105,14 @@ export function createChartFrame(
           class: `key${hidden ? ' is-off' : ''}`,
           title: hidden ? 'Hidden in the enlarged view' : undefined,
         });
+        const label =
+          opts.index === 'CHIRPS' ? series.label : `${series.label} (${series.type})`;
         key.append(
           el('span', {
             class: 'swatch-inline',
             style: `background:${hidden ? 'transparent' : series.color};border-color:${series.color}`,
           }),
-          `${series.label} (${series.type})`,
+          label,
         );
         return key;
       }),
