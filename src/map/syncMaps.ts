@@ -1,22 +1,22 @@
 /**
- * Keeps two MapLibre GL JS maps showing the same view, without a plugin.
+ * Keeps two MapLibre GL maps showing the same view, without a plugin.
  *
- * Both maps listen for move and copy the view to the other. A guard flag
- * stops the echo: while one map is being driven programmatically, its own
- * handler does nothing, so the pair cannot push each other around.
+ * Both maps listen for 'move' (covering pan, zoom, pitch, and bearing) and copy
+ * the camera to the other. A guard flag stops the echo while one map is being
+ * driven programmatically.
  */
 
-import type maplibregl from 'maplibre-gl';
+import type { Map as MaplibreMap } from 'maplibre-gl';
 
 export interface MapSync {
   /** Stop syncing and remove the handlers. */
   destroy(): void;
 }
 
-export function syncMaps(a: maplibregl.Map, b: maplibregl.Map): MapSync {
+export function syncMaps(a: MaplibreMap, b: MaplibreMap): MapSync {
   let applying = false;
 
-  const copy = (from: maplibregl.Map, to: maplibregl.Map) => () => {
+  const copy = (from: MaplibreMap, to: MaplibreMap) => () => {
     if (applying) return;
     applying = true;
     try {
@@ -27,7 +27,6 @@ export function syncMaps(a: maplibregl.Map, b: maplibregl.Map): MapSync {
         pitch: from.getPitch(),
       });
     } finally {
-      // Release after the view has been applied, including its move events.
       applying = false;
     }
   };
@@ -35,7 +34,6 @@ export function syncMaps(a: maplibregl.Map, b: maplibregl.Map): MapSync {
   const aToB = copy(a, b);
   const bToA = copy(b, a);
 
-  // In MapLibre, 'move' fires on pan, zoom, rotate, and pitch (and space-separated event strings aren't supported).
   a.on('move', aToB);
   b.on('move', bToA);
 
