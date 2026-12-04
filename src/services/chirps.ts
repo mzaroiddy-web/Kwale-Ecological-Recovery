@@ -1,3 +1,5 @@
+import { STATIC_FILES } from '../config/app';
+
 export interface ChirpsRow {
   year: number;
   rainfallMm: number;
@@ -11,10 +13,36 @@ export interface ChirpsData {
   rows: ChirpsRow[];
 }
 
-export async function loadChirpsData(basePath = 'data/chirps.json'): Promise<ChirpsData> {
-  const res = await fetch(basePath);
-  if (!res.ok) throw new Error(`Failed to load ${basePath}: HTTP ${res.status}`);
-  return res.json();
+const chirpsCache = new Map<string, Promise<ChirpsData>>();
+
+function assetUrl(path: string): string {
+  if (/^https?:\/\//i.test(path)) return path;
+  const base = (import.meta.env?.BASE_URL ?? '/').replace(/\/+$/, '');
+  const clean = path.replace(/^\/+/, '');
+  return `${base}/${clean}`;
+}
+
+export function loadChirpsData(path: string = STATIC_FILES.chirps): Promise<ChirpsData> {
+  const url = assetUrl(path);
+  const hit = chirpsCache.get(url);
+  if (hit) return hit;
+
+  const promise = fetch(url)
+    .then(async (res) => {
+      if (!res.ok) throw new Error(`Failed to load ${path}: HTTP ${res.status}`);
+      return (await res.json()) as ChirpsData;
+    })
+    .catch((err) => {
+      chirpsCache.delete(url);
+      throw err;
+    });
+
+  chirpsCache.set(url, promise);
+  return promise;
+}
+
+export function clearChirpsCache(): void {
+  chirpsCache.clear();
 }
 
 export function getChirpsForYear(data: ChirpsData | null, year: number): ChirpsRow | null {
