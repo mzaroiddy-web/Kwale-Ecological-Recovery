@@ -2,11 +2,7 @@
  * Chart interaction: crosshair, tooltip, click-to-pick-a-year and keyboard.
  *
  * Observable Plot exposes its scales on the element it returns, so the pointer
- * position converts to a year with `plot.scale('x').invert(...)`. That keeps
- * this to Plot plus plain DOM, with no extra charting dependency.
- *
- * The same module serves the panel chart and the enlarged one, so the two
- * behave identically.
+ * position converts to a year with `plot.scale('x').invert(...)`.
  */
 
 import { nearestYear, type ChartSeries } from './chartSpec';
@@ -35,8 +31,24 @@ interface PlotWithScale {
   scale(name: string): { apply(value: number): number; invert?(value: number): number } | undefined;
 }
 
-function formatValue(value: number | null): string {
-  return value === null ? '—' : value.toFixed(3);
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function formatTooltipValue(value: number | null, valueLabel: string): string {
+  if (value === null || !Number.isFinite(value)) return '—';
+  const label = valueLabel.toLowerCase();
+  if (label.includes('lst') || label.includes('°c')) return `${value.toFixed(2)} °C`;
+  if (label.includes('mm')) return `${Math.round(value)} mm`;
+  if (label.includes('chirps') || label.includes('%')) {
+    return `${value > 0 ? '+' : ''}${value.toFixed(1)}%`;
+  }
+  if (label.includes('ratio')) return value.toFixed(2);
+  return value.toFixed(3);
 }
 
 export function attachInteraction(options: InteractionOptions): Interaction {
@@ -97,18 +109,20 @@ export function attachInteraction(options: InteractionOptions): Interaction {
         const flag = entry.point.lowQuality
           ? '<span class="chart-tip-flag">low quality</span>'
           : '';
-        const detail = entry.point.detail ? `<span class="chart-tip-detail">${entry.point.detail}</span>` : '';
+        const detail = entry.point.detail
+          ? `<span class="chart-tip-detail">${escapeHtml(entry.point.detail)}</span>`
+          : '';
         return (
-          `<li><span class="chart-tip-swatch" style="background:${entry.series.color}"></span>` +
-          `<span class="chart-tip-name">${entry.series.label}</span>` +
-          `<span class="chart-tip-value">${formatValue(entry.point.value)}</span>` +
+          `<li><span class="chart-tip-swatch" style="background:${escapeHtml(entry.series.color)}"></span>` +
+          `<span class="chart-tip-name">${escapeHtml(entry.series.label)}</span>` +
+          `<span class="chart-tip-value">${escapeHtml(formatTooltipValue(entry.point.value, valueLabel))}</span>` +
           `${detail}${flag}</li>`
         );
       })
       .join('');
 
     tooltip.innerHTML =
-      `<div class="chart-tip-head">${year} · ${valueLabel}</div><ul class="chart-tip-list">${rows}</ul>`;
+      `<div class="chart-tip-head">${year} · ${escapeHtml(valueLabel)}</div><ul class="chart-tip-list">${rows}</ul>`;
     tooltip.hidden = false;
 
     // Flip to the other side of the pointer near the right edge.
@@ -116,7 +130,7 @@ export function attachInteraction(options: InteractionOptions): Interaction {
     const containerWidth = container.clientWidth;
     const left = pointerX + 14 + width > containerWidth ? pointerX - width - 14 : pointerX + 14;
     tooltip.style.left = `${Math.max(4, left)}px`;
-    tooltip.style.top = `8px`;
+    tooltip.style.top = '8px';
 
     options.onHoverZone?.(entries[0]?.series.zoneId ?? null);
   }
@@ -178,10 +192,11 @@ export function attachInteraction(options: InteractionOptions): Interaction {
     }
   };
 
-  container.addEventListener('pointermove', onPointerMove);
-  container.addEventListener('mousemove', onPointerMove as EventListener);
-  container.addEventListener('pointerleave', onPointerLeave);
-  container.addEventListener('mouseleave', onPointerLeave);
+  const moveEvt = typeof PointerEvent !== 'undefined' ? 'pointermove' : 'mousemove';
+  const leaveEvt = typeof PointerEvent !== 'undefined' ? 'pointerleave' : 'mouseleave';
+
+  container.addEventListener(moveEvt, onPointerMove as EventListener);
+  container.addEventListener(leaveEvt, onPointerLeave);
   container.addEventListener('click', onClick);
   container.addEventListener('keydown', onKeyDown);
 
@@ -193,10 +208,8 @@ export function attachInteraction(options: InteractionOptions): Interaction {
 
   return {
     destroy() {
-      container.removeEventListener('pointermove', onPointerMove);
-      container.removeEventListener('mousemove', onPointerMove as EventListener);
-      container.removeEventListener('pointerleave', onPointerLeave);
-      container.removeEventListener('mouseleave', onPointerLeave);
+      container.removeEventListener(moveEvt, onPointerMove as EventListener);
+      container.removeEventListener(leaveEvt, onPointerLeave);
       container.removeEventListener('click', onClick);
       container.removeEventListener('keydown', onKeyDown);
       crosshair.remove();
@@ -215,11 +228,6 @@ export function attachBrush(
   container: HTMLElement,
   years: number[],
   onBrush: (range: [number, number] | null) => void,
-  /**
-   * Told when a drag starts and ends. The caller must stop re-rendering in
-   * between: a re-render replaces the plot and would throw away the drag
-   * half-way through, which is exactly what a hover-driven redraw did.
-   */
   onBrushState?: (dragging: boolean) => void,
 ): Interaction {
   const xScale = (plot as unknown as PlotWithScale).scale?.('x');
@@ -237,11 +245,7 @@ export function attachBrush(
   const localX = (clientX: number) =>
     clientX - container.getBoundingClientRect().left;
 
-  // Both pointer and mouse events are handled: some environments (and older
-  // browsers) deliver only the latter, and a brush that silently never fires
-  // is hard to notice.
   const onPointerDown = (event: PointerEvent | MouseEvent) => {
-    // Left button only, and never on the toolbar controls above the plot.
     if (event.button !== 0) return;
     startX = localX(event.clientX);
     band.style.left = `${startX}px`;
@@ -258,7 +262,6 @@ export function attachBrush(
   };
 
   const onPointerUp = (event: PointerEvent | MouseEvent) => {
-    // Both families can fire for one gesture; the first consumes startX.
     if (startX === null) return;
     const endX = localX(event.clientX);
     const dragged = Math.abs(endX - startX);
@@ -268,7 +271,6 @@ export function attachBrush(
     startX = null;
     onBrushState?.(false);
 
-    // A click, not a drag: leave the year selection to the click handler.
     if (dragged < 8) return;
 
     const rect = (plot as HTMLElement).getBoundingClientRect();
@@ -281,21 +283,19 @@ export function attachBrush(
     if (hi > lo) onBrush([lo, hi]);
   };
 
-  container.addEventListener('pointerdown', onPointerDown);
-  container.addEventListener('pointermove', onPointerMove);
-  window.addEventListener('pointerup', onPointerUp);
-  container.addEventListener('mousedown', onPointerDown);
-  container.addEventListener('mousemove', onPointerMove);
-  window.addEventListener('mouseup', onPointerUp);
+  const downEvt = typeof PointerEvent !== 'undefined' ? 'pointerdown' : 'mousedown';
+  const moveEvt = typeof PointerEvent !== 'undefined' ? 'pointermove' : 'mousemove';
+  const upEvt = typeof PointerEvent !== 'undefined' ? 'pointerup' : 'mouseup';
+
+  container.addEventListener(downEvt, onPointerDown as EventListener);
+  container.addEventListener(moveEvt, onPointerMove as EventListener);
+  window.addEventListener(upEvt, onPointerUp as EventListener);
 
   return {
     destroy() {
-      container.removeEventListener('pointerdown', onPointerDown);
-      container.removeEventListener('pointermove', onPointerMove);
-      window.removeEventListener('pointerup', onPointerUp);
-      container.removeEventListener('mousedown', onPointerDown);
-      container.removeEventListener('mousemove', onPointerMove);
-      window.removeEventListener('mouseup', onPointerUp);
+      container.removeEventListener(downEvt, onPointerDown as EventListener);
+      container.removeEventListener(moveEvt, onPointerMove as EventListener);
+      window.removeEventListener(upEvt, onPointerUp as EventListener);
       band.remove();
     },
   };
