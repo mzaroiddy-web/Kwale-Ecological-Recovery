@@ -69,6 +69,12 @@
 
 /* ---- segmented control -------------------------------------------------- */
 
+.segmented--grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 4px;
+}
+
 .segmented {
   display: inline-flex;
   border: var(--border);
