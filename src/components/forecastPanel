@@ -1,0 +1,137 @@
+import { forecastChart } from '../charts/forecast';
+import { describeChirpsScenario } from '../services/forecast';
+import {
+  selectForecastViewModel,
+  type ForecastMetric,
+  type ZoneEpochRecord,
+} from '../state/selectors';
+
+export function mountForecastPanel(root: HTMLElement, getRows: () => ZoneEpochRecord[]) {
+  const metricEl = root.querySelector<HTMLSelectElement>('#fcMetric')!;
+  const horizonEl = root.querySelector<HTMLSelectElement>('#fcHorizon')!;
+  const zoneEl = root.querySelector<HTMLSelectElement>('#fcZone')!;
+  const chirpsEl = root.querySelector<HTMLInputElement>('#fcChirps')!;
+  const chirpsLabelEl = root.querySelector<HTMLElement>('#fcChirpsLabel')!;
+  const presetBtns = root.querySelectorAll<HTMLButtonElement>('[data-chirps]');
+  const kpisEl = root.querySelector<HTMLElement>('#fcKpis')!;
+  const chartHost = root.querySelector<HTMLElement>('#fcChartHost')!;
+  const horizonCol = root.querySelector<HTMLElement>('#fcHorizonCol')!;
+  const tableBody = root.querySelector<HTMLTableSectionElement>('#fcParityTable tbody')!;
+
+  const fmt = (val: number | null, metric: ForecastMetric) => {
+    if (val === null) return '—';
+    return metric === 'LST' ? `${val.toFixed(2)} °C` : val.toFixed(3);
+  };
+
+  function render() {
+    const metric = metricEl.value as ForecastMetric;
+    const horizonYear = Number(horizonEl.value);
+    const chirpsScenario = Number(chirpsEl.value);
+    const isLst = metric === 'LST';
+
+    chirpsLabelEl.textContent = describeChirpsScenario(chirpsScenario);
+
+    const vm = selectForecastViewModel(getRows(), {
+      metric,
+      horizonYear,
+      focusZone: zoneEl.value,
+      chirpsScenario,
+    });
+
+    // Populate zone dropdown once
+    if (zoneEl.options.length <= 1 && vm.availableZones.length > 0) {
+      for (const name of vm.availableZones) {
+        const opt = document.createElement('option');
+        opt.value = name;
+        opt.textContent = name;
+        zoneEl.appendChild(opt);
+      }
+    }
+
+    // 1. KPIs
+    const delta =
+      vm.lastObserved !== null && vm.projectedHorizon !== null
+        ? vm.projectedHorizon - vm.lastObserved
+        : null;
+    const deltaStr =
+      delta !== null
+        ? `${delta >= 0 ? '+' : ''}${delta.toFixed(isLst ? 2 : 3)}${isLst ? ' °C' : ''} vs. ${vm.lastHistYear}`
+        : '—';
+
+    kpisEl.innerHTML = `
+      <div class="kpi-card">
+        <div class="kpi-label">${vm.lastHistYear} Observed (${vm.focusZoneName})</div>
+        <div class="kpi-value">${fmt(vm.lastObserved, metric)}</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Projected ${horizonYear} (${metric})</div>
+        <div class="kpi-value">${fmt(vm.projectedHorizon, metric)}</div>
+        <div class="kpi-sub">${deltaStr}</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Forest Benchmark (${metric})</div>
+        <div class="kpi-value">${fmt(vm.benchmark, metric)}</div>
+        <div class="kpi-sub">Buda &amp; Gongoni mean</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Est. 90% Forest Parity</div>
+        <div class="kpi-value">${vm.forecast.parity90}</div>
+        <div class="kpi-sub">100% Parity: ${vm.forecast.parity100}</div>
+      </div>
+    `;
+
+    // 2. Observable Plot Chart
+    const width = Math.max(320, chartHost.clientWidth || 680);
+    chartHost.replaceChildren(
+      forecastChart({
+        index: metric,
+        zoneName: vm.focusZoneName,
+        observed: vm.observed,
+        forecast: vm.forecast.points,
+        benchmark: vm.benchmark,
+        width,
+      }),
+    );
+
+    // 3. Parity Matrix Table
+    horizonCol.textContent = `Projected ${horizonYear}`;
+    tableBody.innerHTML = vm.parityRows
+      .map((row) => {
+        const rateStr = `${row.annualRate >= 0 ? '+' : ''}${row.annualRate.toFixed(isLst ? 2 : 3)}${isLst ? ' °C' : ''}/yr`;
+        return `
+          <tr class="${row.isCohort ? 'is-cohort-row' : ''}">
+            <td><strong>${row.zoneName}</strong></td>
+            <td>${fmt(row.lastObserved, metric)}</td>
+            <td><strong>${fmt(row.projectedHorizon, metric)}</strong></td>
+            <td>${rateStr}</td>
+            <td><strong>${row.parity90}</strong></td>
+            <td>${row.parity100}</td>
+            <td><span class="parity-badge ${row.status}">${row.statusLabel}</span></td>
+          </tr>
+        `;
+      })
+      .join('');
+  }
+
+  metricEl.addEventListener('change', render);
+  horizonEl.addEventListener('change', render);
+  zoneEl.addEventListener('change', render);
+  chirpsEl.addEventListener('input', () => {
+    const val = Number(chirpsEl.value);
+    presetBtns.forEach((b) => b.classList.toggle('active', Number(b.dataset.chirps) === val));
+    render();
+  });
+  presetBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      chirpsEl.value = btn.dataset.chirps ?? '0';
+      presetBtns.forEach((b) => b.classList.toggle('active', b === btn));
+      render();
+    });
+  });
+
+  const ro = new ResizeObserver(() => render());
+  ro.observe(chartHost);
+
+  render();
+  return { render, destroy: () => ro.disconnect() };
+}
