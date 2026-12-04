@@ -1,3 +1,17 @@
+.view-hidden {
+  display: none !important;
+}
+
+.forecast-panel {
+  grid-column: 1 / -1;
+  width: 100%;
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
 .forecast-panel {
   max-width: 1280px;
   margin: 0 auto;
