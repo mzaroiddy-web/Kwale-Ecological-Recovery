@@ -28,11 +28,16 @@
   2025,
   2026
  ],
+ "indices": [
+  "NDVI",
+  "SAVI",
+  "LST"
+ ],
  "season": {
   "startMonth": 1,
   "endMonth": 3
  },
- "cloudRule": "Scenes < 60% cloud; QA_PIXEL cloud, cloud shadow, dilated cloud and cirrus masked; saturated pixels removed",
+ "cloudRule": "Scenes < 60% cloud; QA_PIXEL fill, cloud, cloud shadow, dilated cloud and cirrus masked; saturated Red/NIR/thermal pixels removed",
  "composite": "median of per-scene indices",
  "harmonisedToOLI": true,
  "edgeBufferM": -30,
@@ -52,6 +57,35 @@
   "#238B45",
   "#00441B"
  ],
+ "palettes": {
+  "NDVI": [
+   "#8C510A",
+   "#D8B365",
+   "#F6E8C3",
+   "#C7E9C0",
+   "#74C476",
+   "#238B45",
+   "#00441B"
+  ],
+  "SAVI": [
+   "#8C510A",
+   "#D8B365",
+   "#F6E8C3",
+   "#C7E9C0",
+   "#74C476",
+   "#238B45",
+   "#00441B"
+  ],
+  "LST": [
+   "#2B83BA",
+   "#67A9CF",
+   "#ABDDA4",
+   "#FEE08B",
+   "#FDAE61",
+   "#F46D43",
+   "#D73027"
+  ]
+ },
  "domain": {
   "NDVI": [
    -0.1,
@@ -60,7 +94,20 @@
   "SAVI": [
    -0.1,
    1.0
+  ],
+  "LST": [
+   24.0,
+   38.0
   ]
+ },
+ "chirps": {
+  "collection": "UCSB-CHG/CHIRPS/DAILY",
+  "baselineYears": [
+   1991,
+   2020
+  ],
+  "scaleM": 5566,
+  "file": "data/chirps.json"
  },
  "vectors": {
   "urlTemplate": "data/index_vectors/{index}/{year}.geojson",
@@ -152,11 +199,82 @@
      "max": 1.0,
      "color": "#00441B"
     }
+   ],
+   "LST": [
+    {
+     "c": 0,
+     "min": 24.0,
+     "max": 26.0,
+     "color": "#2B83BA"
+    },
+    {
+     "c": 1,
+     "min": 26.0,
+     "max": 28.0,
+     "color": "#67A9CF"
+    },
+    {
+     "c": 2,
+     "min": 28.0,
+     "max": 30.0,
+     "color": "#ABDDA4"
+    },
+    {
+     "c": 3,
+     "min": 30.0,
+     "max": 32.0,
+     "color": "#FEE08B"
+    },
+    {
+     "c": 4,
+     "min": 32.0,
+     "max": 34.0,
+     "color": "#FDAE61"
+    },
+    {
+     "c": 5,
+     "min": 34.0,
+     "max": 36.0,
+     "color": "#F46D43"
+    },
+    {
+     "c": 6,
+     "min": 36.0,
+     "max": 38.0,
+     "color": "#D73027"
+    }
    ]
   },
   "analysisScaleM": 30,
   "contextScaleM": 60,
   "available": [
+   "LST:2000",
+   "LST:2001",
+   "LST:2002",
+   "LST:2003",
+   "LST:2004",
+   "LST:2005",
+   "LST:2006",
+   "LST:2007",
+   "LST:2008",
+   "LST:2009",
+   "LST:2010",
+   "LST:2011",
+   "LST:2012",
+   "LST:2013",
+   "LST:2014",
+   "LST:2015",
+   "LST:2016",
+   "LST:2017",
+   "LST:2018",
+   "LST:2019",
+   "LST:2020",
+   "LST:2021",
+   "LST:2022",
+   "LST:2023",
+   "LST:2024",
+   "LST:2025",
+   "LST:2026",
    "NDVI:2000",
    "NDVI:2001",
    "NDVI:2002",
@@ -214,16 +332,178 @@
   ],
   "layers": {
    "NDVI:2026": {
-    "polygons": 3896,
+    "polygons": 3810,
     "contextScaleM": 60,
     "detailScaleM": 30,
-    "sizeKb": 1815.2
+    "sizeKb": 1754.1
    },
    "SAVI:2026": {
-    "polygons": 2230,
+    "polygons": 2183,
     "contextScaleM": 60,
     "detailScaleM": 30,
-    "sizeKb": 1337.6
+    "sizeKb": 1281.7
+   },
+   "LST:2000": {
+    "polygons": 1020,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 445.1
+   },
+   "LST:2001": {
+    "polygons": 3690,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 1358.9
+   },
+   "LST:2002": {
+    "polygons": 1735,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 651.3
+   },
+   "LST:2003": {
+    "polygons": 2026,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 981.1
+   },
+   "LST:2004": {
+    "polygons": 2559,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 969.7
+   },
+   "LST:2005": {
+    "polygons": 5080,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 1756.5
+   },
+   "LST:2006": {
+    "polygons": 993,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 527.0
+   },
+   "LST:2007": {
+    "polygons": 3811,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 1469.4
+   },
+   "LST:2008": {
+    "polygons": 1013,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 418.5
+   },
+   "LST:2009": {
+    "polygons": 1341,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 551.2
+   },
+   "LST:2010": {
+    "polygons": 1053,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 516.2
+   },
+   "LST:2011": {
+    "polygons": 893,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 484.7
+   },
+   "LST:2012": {
+    "polygons": 434,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 241.4
+   },
+   "LST:2013": {
+    "polygons": 1442,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 635.9
+   },
+   "LST:2014": {
+    "polygons": 493,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 314.2
+   },
+   "LST:2015": {
+    "polygons": 2383,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 939.7
+   },
+   "LST:2016": {
+    "polygons": 199,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 202.4
+   },
+   "LST:2017": {
+    "polygons": 660,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 385.5
+   },
+   "LST:2018": {
+    "polygons": 2700,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 1201.8
+   },
+   "LST:2019": {
+    "polygons": 1451,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 744.6
+   },
+   "LST:2020": {
+    "polygons": 1870,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 994.4
+   },
+   "LST:2021": {
+    "polygons": 2281,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 1055.2
+   },
+   "LST:2022": {
+    "polygons": 2886,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 1163.3
+   },
+   "LST:2023": {
+    "polygons": 2621,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 1027.8
+   },
+   "LST:2024": {
+    "polygons": 2327,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 1060.7
+   },
+   "LST:2025": {
+    "polygons": 845,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 524.3
+   },
+   "LST:2026": {
+    "polygons": 2028,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 853.9
    }
   },
   "minPolygonPixels": 2,
@@ -245,26 +525,29 @@
   "note": "Each mined zone's own pre-mining mean over good-quality years in this window. The dune blocks were never closed-canopy forest, so a ratio against the reference forests understates recovery; the baseline ratio measures a zone against what it was before it was mined.",
   "means": {
    "bumamani": {
-    "NDVI": 0.454129,
-    "SAVI": 0.266249
+    "NDVI": 0.454127,
+    "SAVI": 0.266248,
+    "LST": 40.995229
    },
    "central_dune": {
     "NDVI": 0.585381,
     "SAVI": 0.351244
    },
    "north_dune": {
-    "NDVI": 0.481784,
+    "NDVI": 0.481781,
     "SAVI": 0.2935
    },
    "south_dune": {
-    "NDVI": 0.586079,
-    "SAVI": 0.349039
+    "NDVI": 0.585647,
+    "SAVI": 0.34881,
+    "LST": 35.50984
    },
    "south_dune_west": {
     "NDVI": 0.603184,
-    "SAVI": 0.371748
+    "SAVI": 0.371748,
+    "LST": 36.166119
    }
   }
  },
- "generatedAt": "2026-12-03T09:45:32+00:00"
+ "generatedAt": "2026-12-04T21:31:58+00:00"
 }
