@@ -1,4 +1,4 @@
-"""Kwale Dune Recovery Monitor - Earth Engine engine (scheduled run).
+"""Kwale Ecological Recovery - Earth Engine engine (scheduled run).
 
 Computes yearly dry-season NDVI/SAVI/LST composites from Landsat 5/7/8/9 Collection 2
 Level-2, annual CHIRPS v2.0 rainfall anomalies (vs. 1991-2020 climatology), zone
