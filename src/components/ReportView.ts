@@ -6,7 +6,8 @@
  * is printed. Figures stay SVG, so they stay sharp at any page size.
  */
 
-import { DATA_CREDIT, STUDY, seasonWindowLabel } from '../config/app';
+import { DATA_CREDIT, LOW_QUALITY_THRESHOLD, STUDY, seasonWindowLabel } from '../config/app';
+import { INDEX_FORMULA } from '../config/palette';
 import { RECOVERY_CLASS_NOTE, recoveryClassLegend, type ReportSectionId } from '../config/report';
 import { baselineRatioBarChart, baselineRatioSummary, statusTimeSeriesChart } from '../charts/reportFigures';
 import type { GeoBundle } from '../services/geoData';
@@ -22,6 +23,7 @@ import {
   formatCount,
   formatFraction,
   formatIndex,
+  formatMeanSd,
   formatPercent,
   formatRatio,
   formatSlope,
@@ -34,9 +36,9 @@ export interface ReportContext {
   /** Author's replacement for the generated map title, when they typed one. */
   mapTitleOverride?: string;
   /** Classified index surface for the status year, if one was loaded. */
-  surface?: { geojson: unknown; classes: { c: number; min: number; max: number; color: string }[] } | null;
+  surface?: { geojson: unknown; classes: SurfaceClass[] } | null;
   /** Surface from the baseline period, for the inset comparison. */
-  baselineSurface?: { geojson: unknown; classes: { c: number; min: number; max: number; color: string }[] } | null;
+  baselineSurface?: { geojson: unknown; classes: SurfaceClass[] } | null;
   baselineSurfaceYear?: number | null;
   scenes: Scene[];
   zoneColors: Record<string, string>;
@@ -55,6 +57,12 @@ function td(text: string, cls = ''): HTMLElement {
   return el('td', { class: cls, text });
 }
 
+function signedDelta(value: number | null, index: IndexName): string {
+  if (value === null || !Number.isFinite(value)) return MISSING;
+  const formatted = formatIndex(value, index);
+  return value > 0 ? `+${formatted}` : formatted;
+}
+
 // ---------------------------------------------------------------------------
 // Status report
 // ---------------------------------------------------------------------------
@@ -65,10 +73,12 @@ export function renderStatusReport(
 ): HTMLElement {
   const doc = el('article', { class: 'report-doc' });
   const { meta, sections } = context;
+  const threshold = meta?.lowQualityThreshold ?? LOW_QUALITY_THRESHOLD;
+  const pct = Math.round(threshold * 100);
 
   // ---- cover -------------------------------------------------------------
   const cover = el('header', { class: 'report-cover' }, [
-    el('p', { class: 'report-kicker', text: 'Recovery status report' }),
+    el('p', { class: 'report-kicker', text: 'Kwale Ecological Recovery — Status Report' }),
     el('h1', {
       class: 'report-title',
       text: `Recovery status of mined dunes, Kwale: ${seasonWindowLabel()} ${snapshot.statusYear}`,
@@ -82,8 +92,8 @@ export function renderStatusReport(
       el('dd', { text: `${STUDY.author}${STUDY.confirmed ? '' : ' (to confirm)'}` }),
       el('dt', { text: 'Institution' }),
       el('dd', { text: `${STUDY.institution}${STUDY.confirmed ? '' : ' (to confirm)'}` }),
-      el('dt', { text: 'Index' }),
-      el('dd', { text: snapshot.index }),
+      el('dt', { text: 'Parameter' }),
+      el('dd', { text: snapshot.index === 'LST' ? 'LST (°C)' : snapshot.index }),
       el('dt', { text: 'Generated' }),
       el('dd', { text: new Date().toISOString().slice(0, 10) }),
       el('dt', { text: 'Data version' }),
@@ -96,7 +106,7 @@ export function renderStatusReport(
     doc.appendChild(
       el('p', { class: 'report-warning' }, [
         el('strong', { text: 'Low data quality. ' }),
-        `At least one zone had under 70 % valid pixels in ${snapshot.statusYear}. ` +
+        `At least one zone had under ${pct} % valid pixels in ${snapshot.statusYear}. ` +
           (snapshot.nearestGoodYear !== null
             ? `The nearest year with full coverage is ${snapshot.nearestGoodYear}. `
             : '') +
@@ -135,7 +145,6 @@ export function renderStatusReport(
 
   // ---- 4. figures --------------------------------------------------------
   if (sections.has('figures')) {
-    // The map gets its own landscape page, with full map elements.
     doc.appendChild(
       buildMapPage({
         geo: context.geo,
@@ -149,7 +158,7 @@ export function renderStatusReport(
         zoneTypes: Object.fromEntries(snapshot.zones.map((z) => [z.zoneId, z.zoneType])),
         mode: 'status',
         year: snapshot.statusYear,
-        lowQualityValidPercent: lowestValidPercent(snapshot),
+        lowQualityValidPercent: lowestValidPercent(snapshot, threshold),
         figureNumber: 'Fig. 1.',
         titleOverride: context.mapTitleOverride,
       }),
@@ -171,6 +180,7 @@ export function renderStatusReport(
 }
 
 function statusTable(snapshot: StatusSnapshot): HTMLElement {
+  const index = snapshot.index;
   const body = el('tbody');
 
   for (const z of snapshot.zones) {
@@ -178,24 +188,14 @@ function statusTable(snapshot: StatusSnapshot): HTMLElement {
     tr.append(
       el('td', {}, [swatch(z.color), z.zoneName]),
       td(z.phaseLabel),
-      td(z.mean === null ? MISSING : `${formatIndex(z.mean)} ± ${formatIndex(z.sd)}`, 'numeric'),
+      td(formatMeanSd(z.mean, z.sd, index), 'numeric'),
       td(formatFraction(z.validFraction), 'numeric'),
       td(z.scenesUsed === null ? MISSING : String(z.scenesUsed), 'numeric'),
       td(formatRatio(z.baselineRatio), 'numeric'),
       td(formatRatio(z.forestRatio), 'numeric'),
-      td(
-        z.changeSincePrevious === null
-          ? MISSING
-          : `${z.changeSincePrevious > 0 ? '+' : ''}${formatIndex(z.changeSincePrevious)}`,
-        'numeric',
-      ),
-      td(
-        z.changeSinceRehab === null
-          ? MISSING
-          : `${z.changeSinceRehab > 0 ? '+' : ''}${formatIndex(z.changeSinceRehab)}`,
-        'numeric',
-      ),
-      td(formatSlope(z.slope), 'numeric'),
+      td(signedDelta(z.changeSincePrevious, index), 'numeric'),
+      td(signedDelta(z.changeSinceRehab, index), 'numeric'),
+      td(formatSlope(z.slope, index), 'numeric'),
       td(z.trend ? formatPValue(z.trend.p) : MISSING, 'numeric'),
       td(z.recoveryClass?.label ?? MISSING),
     );
@@ -222,13 +222,7 @@ function statusTable(snapshot: StatusSnapshot): HTMLElement {
     body,
   ]);
 
-  return el('section', { class: 'report-section' }, [
-    h(2, 'Status table'),
-    el('div', { class: 'report-table-scroll' }, [table]),
-    el('p', { class: 'report-note' }, [
-      el('strong', { text: 'Recovery classes. ' }),
-      `${recoveryClassLegend()}. ${RECOVERY_CLASS_NOTE}`,
-    ]),
+  const notes: Node[] = [
     el('p', {
       class: 'report-note',
       text:
@@ -236,17 +230,32 @@ function statusTable(snapshot: StatusSnapshot): HTMLElement {
         'slope from the inferred rehabilitation start to this year, with the Mann-Kendall ' +
         'p-value; both are blank where fewer than four good-quality years are available.',
     }),
+  ];
+
+  if (index === 'NDVI' || index === 'SAVI') {
+    notes.unshift(
+      el('p', { class: 'report-note' }, [
+        el('strong', { text: 'Recovery classes. ' }),
+        `${recoveryClassLegend()}. ${RECOVERY_CLASS_NOTE}`,
+      ]),
+    );
+  }
+
+  return el('section', { class: 'report-section' }, [
+    h(2, 'Status table'),
+    el('div', { class: 'report-table-scroll' }, [table]),
+    ...notes,
   ]);
 }
 
 /** The thinnest zone's valid share, for the low-quality subtitle line. */
-function lowestValidPercent(snapshot: StatusSnapshot): number | null {
+function lowestValidPercent(snapshot: StatusSnapshot, threshold: number): number | null {
   const fractions = snapshot.zones
     .map((z) => z.validFraction)
     .filter((f): f is number => f !== null);
   if (fractions.length === 0) return null;
   const lowest = Math.min(...fractions);
-  return lowest < 0.7 ? lowest * 100 : null;
+  return lowest < threshold ? lowest * 100 : null;
 }
 
 function statusFigures(
@@ -258,7 +267,7 @@ function statusFigures(
   const { geo, surface, baselineSurface, zoneColors } = context;
   const figNo = (offset: number) => `Fig. ${startNumber + offset}.`;
 
-  // ---- Fig. 1: the status-year map, with a baseline inset ----------------
+  // ---- status-year map with baseline inset -------------------------------
   const fig1 = el('figure', { class: 'report-figure' });
   const mapWrap = el('div', { class: 'report-map-wrap' });
 
@@ -316,7 +325,7 @@ function statusFigures(
   );
   section.appendChild(fig1);
 
-  // ---- Fig. 2: series to the status year ---------------------------------
+  // ---- series to the status year -----------------------------------------
   const fig2 = el('figure', { class: 'report-figure' });
   const plotHost = el('div', { class: 'report-plot' });
   plotHost.appendChild(statusTimeSeriesChart(snapshot, 640));
@@ -332,7 +341,7 @@ function statusFigures(
   );
   section.appendChild(fig2);
 
-  // ---- Fig. 3: baseline ratio bars ---------------------------------------
+  // ---- baseline ratio bars -----------------------------------------------
   const bars = baselineRatioBarChart(snapshot, 640);
   if (bars) {
     const fig3 = el('figure', { class: 'report-figure' });
@@ -342,9 +351,11 @@ function statusFigures(
       barHost,
       el('figcaption', { class: 'report-caption' }, [
         el('b', { text: `${figNo(2)} ` }),
-        `Recovery against each mined zone's own pre-mining baseline in ${snapshot.statusYear}. ` +
-          `Dashed lines mark the class thresholds (${recoveryClassLegend()}); the solid line is ` +
-          'the baseline level. ' + RECOVERY_CLASS_NOTE,
+        snapshot.index === 'LST'
+          ? `Thermal baseline ratio (zone LST ÷ own pre-mining LST) in ${snapshot.statusYear}. Values above 1.0 are warmer than pre-mining; 1.0 marks pre-mining surface temperature.`
+          : `Recovery against each mined zone's own pre-mining baseline in ${snapshot.statusYear}. ` +
+            `Dashed lines mark the class thresholds (${recoveryClassLegend()}); the solid line is ` +
+            'the baseline level. ' + RECOVERY_CLASS_NOTE,
       ]),
       el('p', { class: 'sr-only', text: baselineRatioSummary(snapshot, snapshot.index) }),
     );
@@ -433,6 +444,7 @@ function methodsSection(
   isStatus: boolean,
 ): HTMLElement {
   const section = el('section', { class: 'report-section' }, [h(2, 'Methods')]);
+  const pct = Math.round((meta?.lowQualityThreshold ?? LOW_QUALITY_THRESHOLD) * 100);
 
   section.appendChild(
     el('dl', { class: 'report-definitions' }, [
@@ -454,13 +466,8 @@ function methodsSection(
       el('dd', {
         text: `Buffered ${Math.abs(meta?.edgeBufferM ?? 30)} m inward to drop mixed edge pixels; water masked out.`,
       }),
-      el('dt', { text: 'Index' }),
-      el('dd', {
-        text:
-          index === 'NDVI'
-            ? 'NDVI = (NIR − Red) / (NIR + Red)'
-            : 'SAVI = 1.5 · (NIR − Red) / (NIR + Red + 0.5)',
-      }),
+      el('dt', { text: 'Parameter formula' }),
+      el('dd', { text: INDEX_FORMULA[index] }),
       el('dt', { text: 'Recovery vs forest' }),
       el('dd', { text: 'Zone mean ÷ mean of the reference forests in the same year.' }),
       el('dt', { text: 'Recovery vs baseline' }),
@@ -482,14 +489,14 @@ function methodsSection(
 
   const limitations = [
     'Rehabilitation years marked as inferred are estimated from the imagery, not taken from company records.',
-    'A zone-year with under 70 % valid pixels is flagged; such values are shown, not dropped, and should be read with caution.',
+    `A zone-year with under ${pct} % valid pixels is flagged; such values are shown, not dropped, and should be read with caution.`,
     'NDVI saturates at high cover, so differences between dense canopies are compressed.',
     'The reference forests are closed-canopy and the dune blocks were not, so recovery against the forests understates recovery relative to what the dunes were before mining.',
     'Zone boundaries were digitised from a Base Titanium operations map (2024) and carry digitising error.',
   ];
   if (isStatus) {
     limitations.push(
-      'A single year can reflect that season’s rainfall; read status alongside the trend.',
+      'A single year can reflect that season’s rainfall; read status alongside the trend and CHIRPS anomalies.',
     );
   }
 
@@ -510,6 +517,9 @@ function methodsSection(
       el('li', {
         text: 'Huete, A.R. (1988). A soil-adjusted vegetation index (SAVI). Remote Sensing of Environment, 25(3), 295–309.',
       }),
+      el('li', {
+        text: 'Funk, C. et al. (2015). The climate hazards infrared precipitation with stations (CHIRPS) — a new environmental record for monitoring extremes. Scientific Data, 2, 150066.',
+      }),
     ]),
     h(3, 'Citation'),
     el('p', { class: 'report-note', text: citationText(meta) }),
@@ -525,10 +535,11 @@ function methodsSection(
 function citationText(meta: MetaResponse | null): string {
   const year = new Date().getFullYear();
   const version = meta?.generatedAt ? ` Data version ${meta.generatedAt}.` : '';
+  const confirm = STUDY.confirmed ? '' : ' [Author and institution to confirm.]';
   return (
-    `${STUDY.author} (${year}). Kwale Dune Recovery Monitor: NDVI and SAVI recovery of ` +
-    `rehabilitated mineral sands dunes, Kwale County, Kenya. ${STUDY.institution}.${version} ` +
-    '[Author and institution to confirm.]'
+    `${STUDY.author} (${year}). Kwale Ecological Recovery: NDVI, SAVI, Land Surface Temperature ` +
+    `and CHIRPS monitoring of rehabilitated mineral sands dunes, Kwale County, Kenya. ` +
+    `${STUDY.institution}.${version}${confirm}`
   );
 }
 
@@ -539,13 +550,15 @@ function citationText(meta: MetaResponse | null): string {
 export function renderChangeReport(report: ChangeReport, context: ReportContext): HTMLElement {
   const doc = el('article', { class: 'report-doc' });
   const { meta, sections } = context;
+  const pct = Math.round((meta?.lowQualityThreshold ?? LOW_QUALITY_THRESHOLD) * 100);
+  const index = report.index;
 
   doc.appendChild(
     el('header', { class: 'report-cover' }, [
-      el('p', { class: 'report-kicker', text: 'Change report' }),
+      el('p', { class: 'report-kicker', text: 'Kwale Ecological Recovery — Change Report' }),
       el('h1', {
         class: 'report-title',
-        text: `Change in mined dune vegetation, Kwale: ${report.fromYear} to ${report.toYear}`,
+        text: `Change in mined dune ${index === 'LST' ? 'surface temperature' : 'vegetation'}, Kwale: ${report.fromYear} to ${report.toYear}`,
       }),
       el('p', {
         class: 'report-scope',
@@ -558,8 +571,8 @@ export function renderChangeReport(report: ChangeReport, context: ReportContext)
         el('dd', { text: `${STUDY.author}${STUDY.confirmed ? '' : ' (to confirm)'}` }),
         el('dt', { text: 'Institution' }),
         el('dd', { text: `${STUDY.institution}${STUDY.confirmed ? '' : ' (to confirm)'}` }),
-        el('dt', { text: 'Index' }),
-        el('dd', { text: report.index }),
+        el('dt', { text: 'Parameter' }),
+        el('dd', { text: index === 'LST' ? 'LST (°C)' : index }),
         el('dt', { text: 'Generated' }),
         el('dd', { text: new Date().toISOString().slice(0, 10) }),
         el('dt', { text: 'Data version' }),
@@ -572,8 +585,8 @@ export function renderChangeReport(report: ChangeReport, context: ReportContext)
     doc.appendChild(
       el('p', { class: 'report-warning' }, [
         el('strong', { text: 'Low data quality. ' }),
-        'At least one zone had under 70 % valid pixels in one of the two years. A change ' +
-          'measured against a thin year may reflect coverage rather than vegetation.',
+        `At least one zone had under ${pct} % valid pixels in one of the two years. A change ` +
+          'measured against a thin year may reflect coverage rather than surface change.',
       ]),
     );
   }
@@ -594,9 +607,9 @@ export function renderChangeReport(report: ChangeReport, context: ReportContext)
       summary.appendChild(
         el('p', { class: 'report-sentence' }, [
           el('strong', {}, [swatch(r.color), r.zoneName]),
-          ` ${direction} from ${formatIndex(r.fromMean)} in ${report.fromYear} to ` +
-            `${formatIndex(r.toMean)} in ${report.toYear} ` +
-            `(${r.change > 0 ? '+' : ''}${formatIndex(r.change)} ${report.index})` +
+          ` ${direction} from ${formatIndex(r.fromMean, index)} in ${report.fromYear} to ` +
+            `${formatIndex(r.toMean, index)} in ${report.toYear} ` +
+            `(${signedDelta(r.change, index)}${index === 'LST' ? '' : ` ${index}`})` +
             (r.forestRatioChange !== null
               ? `, and from ${formatRatio(r.fromForestRatio)} to ${formatRatio(r.toForestRatio)} of the reference-forest level.`
               : '.'),
@@ -611,7 +624,7 @@ export function renderChangeReport(report: ChangeReport, context: ReportContext)
       buildMapPage({
         geo: context.geo,
         meta: context.meta,
-        index: report.index,
+        index,
         classes: context.surface?.classes ?? context.changeSurfaces?.[0]?.classes ?? [],
         panels: [
           { label: String(report.fromYear), surface: context.changeSurfaces?.[0] ?? null },
@@ -637,9 +650,9 @@ export function renderChangeReport(report: ChangeReport, context: ReportContext)
       tr.append(
         el('td', {}, [swatch(r.color), r.zoneName]),
         td(r.zoneType === 'mined' ? 'Mined' : 'Reference'),
-        td(formatIndex(r.fromMean), 'numeric'),
-        td(formatIndex(r.toMean), 'numeric'),
-        td(r.change === null ? MISSING : `${r.change > 0 ? '+' : ''}${formatIndex(r.change)}`, 'numeric'),
+        td(formatIndex(r.fromMean, index), 'numeric'),
+        td(formatIndex(r.toMean, index), 'numeric'),
+        td(signedDelta(r.change, index), 'numeric'),
         td(r.relativeChange === null ? MISSING : formatPercent(r.relativeChange * 100), 'numeric'),
         td(formatRatio(r.fromForestRatio), 'numeric'),
         td(formatRatio(r.toForestRatio), 'numeric'),
@@ -680,7 +693,7 @@ export function renderChangeReport(report: ChangeReport, context: ReportContext)
   }
 
   if (sections.has('methods')) {
-    doc.appendChild(methodsSection(meta, report.index, false));
+    doc.appendChild(methodsSection(meta, index, false));
   }
 
   return doc;
