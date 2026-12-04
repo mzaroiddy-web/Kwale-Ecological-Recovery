@@ -7,14 +7,14 @@
  * preview on screen is the document that comes out.
  */
 
-import { seasonLabel } from '../config/app';
+import { LOW_QUALITY_THRESHOLD, seasonLabel } from '../config/app';
 import {
   REPORT_SECTIONS,
   REPORT_TYPES,
   type ReportSectionId,
   type ReportType,
 } from '../config/report';
-import type { IndexName, IndexSurface, Scene } from '../services/IndexService';
+import type { IndexName, IndexSurface, Scene, StatRow } from '../services/IndexService';
 import type { AppController } from '../state/controller';
 import { drawnZones } from '../state/selectors';
 import { buildChangeReport } from '../report/change';
@@ -33,6 +33,8 @@ import { renderChangeReport, renderStatusReport, type ReportContext } from './Re
 
 /** Fired by the header button and the Year panel's "Report on this year". */
 export const OPEN_REPORT_EVENT = 'kwale:open-report';
+
+const REPORTABLE_INDICES: IndexName[] = ['NDVI', 'SAVI', 'LST'];
 
 export interface OpenReportDetail {
   /** Preselect this year as the status year. */
@@ -65,6 +67,9 @@ export function createReportBuilder(controller: AppController): ReportBuilder {
   /** index:year -> surface, or null once a fetch came back empty. */
   const surfaceCache = new Map<string, IndexSurface | null>();
   const surfacePending = new Set<string>();
+  /** index -> full zonal series, so multi-index reports never come up blank. */
+  const seriesCache = new Map<IndexName, StatRow[]>();
+  const seriesPending = new Set<IndexName>();
 
   const optionsHost = el('div', { class: 'report-options' });
   const previewHost = el('div', { class: 'report-preview' });
@@ -120,11 +125,38 @@ export function createReportBuilder(controller: AppController): ReportBuilder {
     return out;
   }
 
+  /**
+   * Read the zonal series for any reportable index. Uses the store when it
+   * already matches, otherwise fetches lazily and re-renders once ready.
+   */
+  function seriesFor(index: IndexName): StatRow[] {
+    const state = controller.state;
+    if (state.index === index && state.seriesStatus === 'ready') {
+      seriesCache.set(index, state.seriesRows);
+      return state.seriesRows;
+    }
+    const cached = seriesCache.get(index);
+    if (cached) return cached;
+
+    if (!seriesPending.has(index)) {
+      seriesPending.add(index);
+      void controller.fetchSeries(index).then((rows) => {
+        seriesPending.delete(index);
+        seriesCache.set(index, rows);
+        if (open) {
+          renderOptions();
+          renderPreview();
+        }
+      });
+    }
+    return [];
+  }
+
   function snapshotFor(index: IndexName): StatusSnapshot {
     return buildStatusSnapshot({
       index,
       statusYear: statusYear ?? controller.state.year,
-      rows: controller.state.seriesRows,
+      rows: seriesFor(index),
       zones: zonesForSnapshot(),
       meta: controller.state.meta,
       scenesByYear: scenesByYear(),
@@ -215,7 +247,7 @@ export function createReportBuilder(controller: AppController): ReportBuilder {
     if (type === 'status') {
       for (const index of indices) {
         const snapshot = snapshotFor(index);
-        lastSnapshot = snapshot;
+        if (index === indices[0]) lastSnapshot = snapshot;
         docs.push(renderStatusReport(snapshot, contextFor(index, snapshot.statusYear)));
       }
     } else {
@@ -226,7 +258,7 @@ export function createReportBuilder(controller: AppController): ReportBuilder {
           index,
           fromYear: from,
           toYear: to,
-          rows: state.seriesRows,
+          rows: seriesFor(index),
           zones: zonesForSnapshot(),
           meta: state.meta,
         });
@@ -268,6 +300,7 @@ export function createReportBuilder(controller: AppController): ReportBuilder {
       box.checked = item.checked;
       box.addEventListener('change', () => {
         onToggle(item.id, box.checked);
+        renderOptions();
         renderPreview();
       });
       group.appendChild(el('label', { class: 'switch' }, [box, item.label]));
@@ -277,6 +310,7 @@ export function createReportBuilder(controller: AppController): ReportBuilder {
 
   function renderOptions(): void {
     const state = controller.state;
+    const pct = Math.round((state.meta?.lowQualityThreshold ?? LOW_QUALITY_THRESHOLD) * 100);
     const nodes: Node[] = [];
 
     // ---- report type -----------------------------------------------------
@@ -316,6 +350,9 @@ export function createReportBuilder(controller: AppController): ReportBuilder {
         el('label', { class: 'label', for: 'rb-status-year', text: 'Status year' }),
         yearSelect('rb-status-year', year, (y) => {
           statusYear = y;
+          void controller.loadScenes(y).then(() => {
+            if (open) renderPreview();
+          });
         }),
         el('p', { class: 'hint', text: seasonLabel(year) }),
       ]);
@@ -325,7 +362,7 @@ export function createReportBuilder(controller: AppController): ReportBuilder {
       if (probe.statusYearIsLowQuality) {
         const warning = el('div', { class: 'report-inline-warning' }, [
           el('strong', { text: 'Low data quality. ' }),
-          `At least one zone had under 70 % valid pixels in ${year}.`,
+          `At least one zone had under ${pct} % valid pixels in ${year}.`,
         ]);
         if (probe.nearestGoodYear !== null) {
           const swap = el('button', {
@@ -384,9 +421,9 @@ export function createReportBuilder(controller: AppController): ReportBuilder {
     nodes.push(
       checkboxList(
         'Index',
-        (['NDVI', 'SAVI'] as IndexName[]).map((i) => ({
+        REPORTABLE_INDICES.map((i) => ({
           id: i,
-          label: i,
+          label: i === 'LST' ? 'LST (°C)' : i,
           checked: indices.includes(i),
         })),
         (id, checked) => {
@@ -432,11 +469,17 @@ export function createReportBuilder(controller: AppController): ReportBuilder {
 
   // ---- data package ------------------------------------------------------
 
-  function downloadPackage(): void {
+  async function downloadPackage(): Promise<void> {
     const state = controller.state;
-    const index = indices[0] ?? state.index;
+    const index: IndexName = indices[0] ?? (REPORTABLE_INDICES.includes(state.index) ? state.index : 'NDVI');
 
-    const seriesRows: CsvRow[] = state.seriesRows.map((r) => ({
+    let rows = seriesCache.get(index);
+    if (!rows || rows.length === 0) {
+      rows = await controller.fetchSeries(index);
+      seriesCache.set(index, rows);
+    }
+
+    const seriesRows: CsvRow[] = rows.map((r) => ({
       zone_id: r.zoneId,
       year: r.year,
       index: r.index,
@@ -447,7 +490,8 @@ export function createReportBuilder(controller: AppController): ReportBuilder {
     }));
 
     if (type === 'status') {
-      const snapshot = lastSnapshot ?? snapshotFor(index);
+      const snapshot =
+        lastSnapshot && lastSnapshot.index === index ? lastSnapshot : snapshotFor(index);
       downloadZip(`kwale_status_${snapshot.statusYear}_${snapshot.index}.zip`, [
         ...packageEntries({
           snapshot,
@@ -465,7 +509,7 @@ export function createReportBuilder(controller: AppController): ReportBuilder {
       index,
       fromYear: from,
       toYear: to,
-      rows: state.seriesRows,
+      rows,
       zones: zonesForSnapshot(),
       meta: state.meta,
     });
@@ -478,15 +522,18 @@ export function createReportBuilder(controller: AppController): ReportBuilder {
 
   function openBuilder(detail: OpenReportDetail = {}): void {
     const state = controller.state;
+    const defaultIndex: IndexName = REPORTABLE_INDICES.includes(state.index)
+      ? state.index
+      : 'NDVI';
 
     if (!open) {
-      // Defaults, recomputed each time the builder is opened fresh.
       type = detail.type ?? 'status';
+      indices = [defaultIndex];
+      const seedRows = seriesFor(defaultIndex);
       statusYear =
-        detail.year ?? latestGoodYear(state.seriesRows, state.index) ?? state.year;
+        detail.year ?? latestGoodYear(seedRows, defaultIndex) ?? state.year;
       fromYear = state.years[0];
       toYear = state.year;
-      indices = [state.index];
       zoneIds = new Set(drawnZones(state).map((z) => z.id));
       sections = new Set(REPORT_SECTIONS.filter((s) => s.default).map((s) => s.id));
     } else if (detail.year !== undefined) {
@@ -500,7 +547,6 @@ export function createReportBuilder(controller: AppController): ReportBuilder {
     renderOptions();
     renderPreview();
 
-    // Scene lists feed the data-quality section; load them if they are missing.
     void controller.loadScenes(statusYear ?? state.year).then(() => {
       if (open) renderPreview();
     });
@@ -515,12 +561,11 @@ export function createReportBuilder(controller: AppController): ReportBuilder {
     document.body.classList.remove('is-reporting');
     trap?.release();
     trap = null;
-    // The map was hidden behind the overlay; let it re-measure.
     window.dispatchEvent(new CustomEvent('kwale:layout-change'));
   }
 
   printButton.addEventListener('click', () => window.print());
-  dataButton.addEventListener('click', downloadPackage);
+  dataButton.addEventListener('click', () => void downloadPackage());
   closeButton.addEventListener('click', closeBuilder);
   panel.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') {
