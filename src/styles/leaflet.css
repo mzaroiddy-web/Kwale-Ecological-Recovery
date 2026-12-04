@@ -1,10 +1,8 @@
 /* ==========================================================================
-   Leaflet's own controls, restyled to match the design system.
-   The attribution control is kept (every basemap and data source is credited);
-   only its appearance changes.
+   MapLibre GL JS controls, restyled to match the design system.
    ========================================================================== */
 
-.leaflet-container {
+.maplibregl-map {
   background: var(--paper);
   font-family: var(--font-sans);
   font-size: var(--text-sm);
@@ -13,48 +11,40 @@
 
 /* ---- zoom control ------------------------------------------------------- */
 
-.leaflet-bar {
-  border: var(--border);
-  border-radius: var(--radius);
-  box-shadow: none;
+.maplibregl-ctrl-group {
+  border: var(--border) !important;
+  border-radius: var(--radius) !important;
+  box-shadow: none !important;
   overflow: hidden;
+  background: var(--surface) !important;
 }
 
-.leaflet-bar a,
-.leaflet-bar a:hover {
-  width: 28px;
-  height: 28px;
-  line-height: 28px;
+.maplibregl-ctrl-group button {
+  width: 28px !important;
+  height: 28px !important;
   color: var(--ink);
   background: var(--surface);
-  border-bottom: var(--border);
-  font-family: var(--font-mono);
-  font-size: var(--text-md);
-  border-radius: 0;
+  border-bottom: var(--border) !important;
+  border-radius: 0 !important;
 }
 
-.leaflet-bar a:last-child {
-  border-bottom: 0;
+.maplibregl-ctrl-group button:last-child {
+  border-bottom: 0 !important;
 }
 
-.leaflet-bar a:hover {
-  background: var(--accent-soft);
+.maplibregl-ctrl-group button:hover {
+  background: var(--accent-soft) !important;
   color: var(--accent);
 }
 
-.leaflet-bar a:focus-visible {
+.maplibregl-ctrl-group button:focus-visible {
   outline: var(--focus-ring);
   outline-offset: -3px;
 }
 
-.leaflet-bar a.leaflet-disabled {
-  color: var(--muted);
-  background: var(--paper);
-}
-
 /* ---- attribution -------------------------------------------------------- */
 
-.leaflet-control-attribution {
+.maplibregl-ctrl-attrib {
   background: rgba(255, 255, 255, 0.92) !important;
   border-top: var(--border);
   border-left: var(--border);
@@ -66,22 +56,18 @@
   max-width: min(100%, 640px);
 }
 
-.leaflet-control-attribution a {
+.maplibregl-ctrl-attrib a {
   color: var(--accent);
-}
-
-.leaflet-control-attribution svg {
-  display: none;
 }
 
 /* ---- scale bar (metric only) ------------------------------------------- */
 
-.leaflet-control-scale-line {
-  background: rgba(255, 255, 255, 0.92);
-  border: var(--border);
-  border-top: 0;
+.maplibregl-ctrl-scale {
+  background: rgba(255, 255, 255, 0.92) !important;
+  border: var(--border) !important;
+  border-top: 0 !important;
   border-radius: 0 0 var(--radius) var(--radius);
-  color: var(--ink);
+  color: var(--ink) !important;
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   font-size: var(--text-xs);
@@ -90,28 +76,29 @@
   box-shadow: none;
 }
 
-/* ---- panes and vectors -------------------------------------------------- */
+/* ---- hover tooltip ------------------------------------------------------ */
 
-.leaflet-interactive:focus-visible {
-  outline: var(--focus-ring);
+.map-hover-tooltip .maplibregl-popup-content {
+  padding: 4px 8px;
+  font-family: var(--font-sans);
+  font-size: var(--text-xs);
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.95);
+  border: var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
 }
 
-/* Hatch pattern for the water mask is defined inline as an SVG pattern and
-   referenced from the layer style; this keeps its stroke on-token. */
-.water-hatch-defs {
-  position: absolute;
-  width: 0;
-  height: 0;
-  overflow: hidden;
+.map-hover-tooltip .maplibregl-popup-tip {
+  display: none;
 }
 
-/* Leaflet's default control margins, on the 8px scale. */
-.leaflet-top .leaflet-control,
-.leaflet-bottom .leaflet-control {
+/* MapLibre control margins on the 8px scale, keeping zoom clear of basemap toggle. */
+.maplibregl-top-right .maplibregl-ctrl {
+  margin: 44px var(--space-2) var(--space-2) var(--space-2);
+}
+
+.maplibregl-bottom-left .maplibregl-ctrl,
+.maplibregl-bottom-right .maplibregl-ctrl {
   margin: var(--space-2);
-}
-
-/* Keep the zoom control clear of the basemap toggle. */
-.leaflet-top.leaflet-right .leaflet-control-zoom {
-  margin-top: 44px;
 }
