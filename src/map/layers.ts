@@ -1,7 +1,7 @@
-cat << 'EOF' > src/map/layers.ts
 import type { Feature, FeatureCollection } from 'geojson';
 import type { ExpressionSpecification } from 'maplibre-gl';
-import type { SurfaceClass } from '../services/IndexService';
+import { paletteFor } from '../config/palette';
+import type { IndexName, SurfaceClass } from '../services/IndexService';
 import type { ZoneCollection } from '../services/geoData';
 import type { ZoneView } from '../state/selectors';
 
@@ -14,10 +14,26 @@ export const LAYER_COLORS = {
 
 export function buildSurfaceColorExpression(
   classes: SurfaceClass[],
+  index?: IndexName,
 ): ExpressionSpecification | string {
-  if (classes.length === 0) return '#F6E8C3';
+  const seen = new Set<number>();
   const expr: unknown[] = ['match', ['to-number', ['get', 'c'], 0]];
-  for (const cls of classes) expr.push(cls.c, cls.color);
+
+  if (classes.length > 0) {
+    for (const cls of classes) {
+      if (!Number.isFinite(cls.c) || seen.has(cls.c)) continue;
+      seen.add(cls.c);
+      expr.push(cls.c, cls.color);
+    }
+  } else if (index) {
+    const pal = paletteFor(index);
+    pal.forEach((color, i) => {
+      seen.add(i);
+      expr.push(i, color);
+    });
+  }
+
+  if (seen.size === 0) return '#F6E8C3';
   expr.push('#F6E8C3');
   return expr as ExpressionSpecification;
 }
@@ -51,4 +67,3 @@ export function buildZoneFeatureCollection(
 export function drawableZoneFeatures(zones: ZoneCollection, drawnIds: Set<string>) {
   return (zones.features ?? []).filter((f) => drawnIds.has(f.properties?.zone_id ?? ''));
 }
-EOF
