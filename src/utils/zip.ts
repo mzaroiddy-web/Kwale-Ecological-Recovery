@@ -42,7 +42,7 @@ export function crc32(bytes: Uint8Array): number {
 
 /** MS-DOS date and time, which is what the ZIP header stores. */
 export function dosDateTime(date: Date): { time: number; date: number } {
-  const year = Math.max(1980, date.getFullYear());
+  const year = Math.min(2107, Math.max(1980, date.getFullYear()));
   return {
     time:
       (date.getHours() << 11) | (date.getMinutes() << 5) | Math.floor(date.getSeconds() / 2),
@@ -177,5 +177,5 @@ export function downloadZip(filename: string, entries: ZipEntry[]): void {
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
