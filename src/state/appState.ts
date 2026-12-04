@@ -3,6 +3,7 @@
  */
 
 import { DEFAULT_YEAR, YEAR_START, YEARS } from '../config/app';
+import type { ChirpsRow } from '../services/chirps';
 import type {
   IndexName,
   IndexSurface,
@@ -16,6 +17,7 @@ export type AsyncStatus = 'idle' | 'loading' | 'ready' | 'error';
 export type TileStatus = AsyncStatus | 'unavailable';
 export type BasemapId = 'light' | 'imagery';
 export type TabId = 'trends' | 'recovery' | 'data';
+export type AppView = 'hub' | 'dashboard';
 
 export interface TileState {
   status: TileStatus;
@@ -41,6 +43,7 @@ export interface ZoneFeatureInfo {
 
 export interface AppState {
   // ---- user selections -------------------------------------------------
+  activeView: AppView;
   /**
    * Analysis years. Seeded from src/config/app.ts and replaced by meta.years as
    * soon as the engine's meta.json loads, so a newly processed season appears
@@ -87,6 +90,12 @@ export interface AppState {
   seriesStatus: AsyncStatus;
   seriesError: string | null;
 
+  // ---- CHIRPS rainfall anomalies ---------------------------------------
+  chirpsRows: ChirpsRow[];
+  chirpsBaselineYears: [number, number];
+  chirpsStatus: AsyncStatus;
+  chirpsError: string | null;
+
   // ---- raster tiles (API contract) -------------------------------------
   tilePrimary: TileState;
   tileCompare: TileState;
@@ -112,6 +121,7 @@ export const idleSurface: SurfaceState = { status: 'idle', surface: null, error:
 
 export function initialAppState(isSample: boolean, sourceLabel: string): AppState {
   return {
+    activeView: 'hub',
     years: [...YEARS],
     index: 'NDVI',
     year: DEFAULT_YEAR,
@@ -143,6 +153,11 @@ export function initialAppState(isSample: boolean, sourceLabel: string): AppStat
     seriesRows: [],
     seriesStatus: 'idle',
     seriesError: null,
+
+    chirpsRows: [],
+    chirpsBaselineYears: [1991, 2020],
+    chirpsStatus: 'idle',
+    chirpsError: null,
 
     tilePrimary: idleTile,
     tileCompare: idleTile,
