@@ -1,4 +1,4 @@
-"""Kwale Ecological Recovery - Earth Engine engine (scheduled run).
+"""Kwale Dune Recovery Monitor - Earth Engine engine (scheduled run).
 
 Computes yearly dry-season NDVI/SAVI/LST composites from Landsat 5/7/8/9 Collection 2
 Level-2, annual CHIRPS v2.0 rainfall anomalies (vs. 1991-2020 climatology), zone
@@ -22,7 +22,6 @@ import time
 
 import ee
 
-PROJECT = os.environ["EE_PROJECT"]
 OUT = "public/data"
 GEO = OUT                                  # zone/water/study-area GeoJSON live here
 
@@ -69,6 +68,7 @@ VECTOR_DIR = "index_vectors"
 
 
 def init():
+    project = os.environ["EE_PROJECT"]
     key = os.environ.get("EE_SERVICE_ACCOUNT_KEY")
     if key:
         creds = ee.ServiceAccountCredentials(json.loads(key)["client_email"], key_data=key)
@@ -78,10 +78,7 @@ def init():
             "https://www.googleapis.com/auth/earthengine",
             "https://www.googleapis.com/auth/cloud-platform",
         ])
-    ee.Initialize(creds, project=PROJECT)
-
-
-init()
+    ee.Initialize(creds, project=project)
 
 
 def load_geojson(name):
@@ -89,21 +86,16 @@ def load_geojson(name):
         return ee.FeatureCollection(json.load(fh))
 
 
-zones_raw = load_geojson("zones.geojson")
-zones = zones_raw.map(lambda f: f.buffer(EDGE_BUFFER_M))
-water = load_geojson("water.geojson")
-region = load_geojson("study_area.geojson").geometry()
-zones_geom = zones_raw.geometry()
-land = ee.Image(1).paint(water, 0).selfMask()          # water bodies masked
-
-
-def cloud_clear_mask(img):
+def cloud_clear_mask(img, radsat_mask=0):
     qa = img.select("QA_PIXEL")
-    clear = (qa.bitwiseAnd(1 << 1).eq(0)                 # dilated cloud
+    clear = (qa.bitwiseAnd(1 << 0).eq(0)                 # fill
+             .And(qa.bitwiseAnd(1 << 1).eq(0))           # dilated cloud
              .And(qa.bitwiseAnd(1 << 2).eq(0))           # cirrus (OLI only)
              .And(qa.bitwiseAnd(1 << 3).eq(0))           # cloud
              .And(qa.bitwiseAnd(1 << 4).eq(0)))          # cloud shadow
-    return clear.And(img.select("QA_RADSAT").eq(0))
+    if radsat_mask:
+        clear = clear.And(img.select("QA_RADSAT").bitwiseAnd(radsat_mask).eq(0))
+    return clear
 
 
 def scale_lst(img, st_band, clear_mask):
@@ -114,24 +106,27 @@ def scale_lst(img, st_band, clear_mask):
 
 
 def prep_tm(img):                                        # Landsat 5/7: red B3, NIR B4, thermal ST_B6
-    clear = cloud_clear_mask(img)
-    sr = img.select("SR_B.").multiply(0.0000275).add(-0.2).updateMask(clear)
+    clear_sr = cloud_clear_mask(img, (1 << 2) | (1 << 3))
+    clear_st = cloud_clear_mask(img, 1 << 5)
+    sr = img.select(["SR_B3", "SR_B4"]).multiply(0.0000275).add(-0.2).updateMask(clear_sr)
     red, nir = sr.select("SR_B3"), sr.select("SR_B4")
     if HARMONISE:
         red, nir = red.multiply(0.9047).add(0.0061), nir.multiply(0.8462).add(0.0412)
-    lst = scale_lst(img, "ST_B6", clear)
-    return ee.Image(ee.Image.cat(red.rename("red"), nir.rename("nir"), lst).copyProperties(img, KEEP))
+    valid_sr = red.gte(0.0).And(red.lte(1.0)).And(nir.gte(0.0)).And(nir.lte(1.0))
+    red, nir = red.updateMask(valid_sr).rename("red"), nir.updateMask(valid_sr).rename("nir")
+    lst = scale_lst(img, "ST_B6", clear_st)
+    return ee.Image(ee.Image.cat(red, nir, lst).copyProperties(img, KEEP))
 
 
 def prep_oli(img):                                       # Landsat 8/9: red B4, NIR B5, thermal ST_B10
-    clear = cloud_clear_mask(img)
-    sr = img.select("SR_B.").multiply(0.0000275).add(-0.2).updateMask(clear)
-    lst = scale_lst(img, "ST_B10", clear)
-    return ee.Image(ee.Image.cat(
-        sr.select("SR_B4").rename("red"),
-        sr.select("SR_B5").rename("nir"),
-        lst,
-    ).copyProperties(img, KEEP))
+    clear_sr = cloud_clear_mask(img, (1 << 3) | (1 << 4))
+    clear_st = cloud_clear_mask(img)
+    sr = img.select(["SR_B4", "SR_B5"]).multiply(0.0000275).add(-0.2).updateMask(clear_sr)
+    red, nir = sr.select("SR_B4"), sr.select("SR_B5")
+    valid_sr = red.gte(0.0).And(red.lte(1.0)).And(nir.gte(0.0)).And(nir.lte(1.0))
+    red, nir = red.updateMask(valid_sr).rename("red"), nir.updateMask(valid_sr).rename("nir")
+    lst = scale_lst(img, "ST_B10", clear_st)
+    return ee.Image(ee.Image.cat(red, nir, lst).copyProperties(img, KEEP))
 
 
 def add_indices(img):
@@ -143,21 +138,21 @@ def add_indices(img):
     return img.addBands([ndvi, savi])
 
 
-def load(cid, prep):
-    return (ee.ImageCollection(cid).filterBounds(region)
-            .filter(ee.Filter.calendarRange(SEASON[0], SEASON[1], "month"))
-            .filter(ee.Filter.lt("CLOUD_COVER", MAX_SCENE_CLOUD)).map(prep))
+def build_landsat(region):
+    def load(cid, prep):
+        return (ee.ImageCollection(cid).filterBounds(region)
+                .filter(ee.Filter.calendarRange(SEASON[0], SEASON[1], "month"))
+                .filter(ee.Filter.lt("CLOUD_COVER", MAX_SCENE_CLOUD)).map(prep))
 
-
-landsat = (load(COLLECTIONS["LT05"], prep_tm)
+    col = (load(COLLECTIONS["LT05"], prep_tm)
            .merge(load(COLLECTIONS["LC08"], prep_oli))
            .merge(load(COLLECTIONS["LC09"], prep_oli)))
-if USE_L7:
-    landsat = landsat.merge(load(COLLECTIONS["LE07"], prep_tm))
-landsat = landsat.map(add_indices)
+    if USE_L7:
+        col = col.merge(load(COLLECTIONS["LE07"], prep_tm))
+    return col.map(add_indices)
 
 
-def composite(y):
+def composite(landsat, land, region, y):
     y = ee.Number(y)
     c = landsat.filter(ee.Filter.calendarRange(y, y, "year"))
     empty = ee.Image.constant([0, 0, 0]).rename(list(INDICES)).updateMask(ee.Image(0))
@@ -165,20 +160,18 @@ def composite(y):
     return img.toFloat().updateMask(land).clip(region).set({"year": y, "n_scenes": c.size()})
 
 
-reducer = (ee.Reducer.mean().combine(ee.Reducer.stdDev(), "", True)
-           .combine(ee.Reducer.count(), "", True))
-
-
-def year_stats(y):
-    comp = composite(y)
-    img = comp.addBands(ee.Image(1).updateMask(land).rename("total").toFloat())
-    fc = img.reduceRegions(collection=zones, reducer=reducer, scale=30, crs=CRS)
-    return fc.map(lambda f: ee.Feature(None, f.toDictionary())
-                  .set({"year": ee.Number(y).toInt(), "n_scenes": comp.get("n_scenes")}))
-
-
-def fetch_year_stats(years):
+def fetch_year_stats(landsat, land, region, zones, years):
     """One request per year to avoid Earth Engine concurrent aggregation limits."""
+    reducer = (ee.Reducer.mean().combine(ee.Reducer.stdDev(), "", True)
+               .combine(ee.Reducer.count(), "", True))
+
+    def year_stats(y):
+        comp = composite(landsat, land, region, y)
+        img = comp.addBands(ee.Image(1).updateMask(land).rename("total").toFloat())
+        fc = img.reduceRegions(collection=zones, reducer=reducer, scale=30, crs=CRS)
+        return fc.map(lambda f: ee.Feature(None, f.toDictionary())
+                      .set({"year": ee.Number(y).toInt(), "n_scenes": comp.get("n_scenes")}))
+
     feats = []
     for y in years:
         for attempt in (1, 2, 3):
@@ -215,13 +208,16 @@ def classify_rainfall_regime(anom_pct):
     return "Near Normal"
 
 
-def fetch_chirps_series(years):
-    """Annual CHIRPS rainfall (mm) and anomaly (%) vs 1991-2020 climatology over the study area."""
+def fetch_chirps_series(region, years):
+    """Annual CHIRPS rainfall (mm) and anomaly (%) vs 1991-2020 climatology over completed years."""
+    if not years:
+        return []
+
     chirps = ee.ImageCollection(CHIRPS_COLLECTION).filterBounds(region)
     c_start, c_end = CHIRPS_CLIM_YEARS
     n_clim_years = c_end - c_start + 1
     clim_img = (chirps.filterDate(f"{c_start}-01-01", f"{c_end + 1}-01-01")
-            .sum().divide(n_clim_years).rename("clim_mm"))
+                .sum().divide(n_clim_years).rename("clim_mm"))
 
     clim_mean = clim_img.reduceRegion(
         reducer=ee.Reducer.mean(), geometry=region, scale=CHIRPS_SCALE, maxPixels=1e9
@@ -234,7 +230,12 @@ def fetch_chirps_series(years):
         y = ee.Number(y)
         start = ee.Date.fromYMD(y, 1, 1)
         end = start.advance(1, "year")
-        rain_img = chirps_years = [y for y in years if y < today.year]
+        yr_col = chirps.filterDate(start, end)
+        rain_img = ee.Image(ee.Algorithms.If(
+            yr_col.size().gt(0),
+            yr_col.sum().rename("rain_mm"),
+            ee.Image.constant(0).rename("rain_mm").updateMask(ee.Image(0)),
+        ))
         stats = rain_img.reduceRegion(
             reducer=ee.Reducer.mean(), geometry=region, scale=CHIRPS_SCALE, maxPixels=1e9
         )
@@ -325,10 +326,10 @@ def vector_features(classed, geometry, scale):
     return [], scale
 
 
-def write_vector_layer(index, year):
-    """One GeoJSON per index-year: coarse study-area context plus 30 m zone detail."""
-    classed = classify(composite(year).select(index), index)
-    context, context_scale = vector_features(classed, region, CONTEXT_SCALE)
+def write_vector_layer(landsat, land, region, context_geom, zones_geom, index, year):
+    """One GeoJSON per index-year: coarse study-area context (excluding zones) plus 30 m zone detail."""
+    classed = classify(composite(landsat, land, region, year).select(index), index)
+    context, context_scale = vector_features(classed, context_geom, CONTEXT_SCALE)
     detail, detail_scale = vector_features(classed, zones_geom, ANALYSIS_SCALE)
 
     payload = {
@@ -396,12 +397,14 @@ def baseline_means(rows, zone_ids):
 
 
 def existing_layers():
-    """Every index-year already on disk, so an incremental run does not drop the rest."""
+    """Every active index-year already on disk, so an incremental run does not drop the rest."""
     found = {}
     base = os.path.join(OUT, VECTOR_DIR)
     if not os.path.isdir(base):
         return found
     for index in sorted(os.listdir(base)):
+        if index not in INDICES:
+            continue
         folder = os.path.join(base, index)
         if not os.path.isdir(folder):
             continue
@@ -414,14 +417,36 @@ def existing_layers():
     return found
 
 
+def load_existing_meta_layers():
+    meta_path = os.path.join(OUT, "meta.json")
+    if not os.path.isfile(meta_path):
+        return {}
+    try:
+        with open(meta_path, encoding="utf-8") as fh:
+            return json.load(fh).get("vectors", {}).get("layers", {})
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
 def main(mode):
+    init()
+
+    zones_raw = load_geojson("zones.geojson")
+    zones = zones_raw.map(lambda f: f.buffer(EDGE_BUFFER_M))
+    water = load_geojson("water.geojson")
+    region = load_geojson("study_area.geojson").geometry()
+    zones_geom = zones_raw.geometry()
+    context_geom = region.difference(zones_geom, 1)
+    land = ee.Image(1).paint(water, 0).selfMask()          # water bodies masked
+    landsat = build_landsat(region)
+
     today = datetime.date.today()
     end_year = today.year if today.month > SEASON[1] else today.year - 1   # completed seasons only
     years = list(range(START_YEAR, end_year + 1))
 
     # ---- zone statistics ----
     print(f"zone statistics: {len(years)} years x {zones_raw.size().getInfo()} zones")
-    feats = fetch_year_stats(years)
+    feats = fetch_year_stats(landsat, land, region, zones, years)
     rows = []
     for f in feats:
         p = f["properties"]
@@ -435,8 +460,9 @@ def main(mode):
             })
     rows.sort(key=lambda r: (r["zoneId"], r["index"], r["year"]))
 
-    # ---- CHIRPS annual rainfall & anomalies ----
-    chirps_series = fetch_chirps_series(years)
+    # ---- CHIRPS annual rainfall & anomalies (completed calendar years only) ----
+    chirps_years = [y for y in years if y < today.year]
+    chirps_series = fetch_chirps_series(region, chirps_years)
 
     # ---- scenes used ----
     sc = ee.FeatureCollection(
@@ -460,13 +486,31 @@ def main(mode):
     inferred = {zid: detect_rehab_year(rows, zid) for zid in mined_ids}
     baseline = baseline_means(rows, mined_ids)
 
-    # ---- vector index layers ----
-    vector_years = years if mode == "full" else [end_year]
-    print(f"vector index layers ({mode}): {len(vector_years) * len(INDICES)} layers")
+    # ---- vector index layers (incremental also backfills any missing index-year) ----
+    on_disk = existing_layers()
+    existing_meta_layers = load_existing_meta_layers()
+    if mode == "full":
+        targets = [(idx, y) for y in years for idx in INDICES]
+    else:
+        targets = [
+            (idx, y)
+            for y in years
+            for idx in INDICES
+            if y == end_year or f"{idx}:{y}" not in on_disk
+        ]
+
+    print(f"vector index layers ({mode}): {len(targets)} layers")
     layers = []
-    for y in vector_years:
-        for idx in INDICES:
-            layers.append(write_vector_layer(idx, y))
+    for idx, y in targets:
+        layers.append(write_vector_layer(landsat, land, region, context_geom, zones_geom, idx, y))
+
+    available = sorted(existing_layers())
+    available_set = set(available)
+    merged_layers = {k: v for k, v in existing_meta_layers.items() if k in available_set}
+    for layer in layers:
+        merged_layers[f'{layer["index"]}:{layer["year"]}'] = {
+            k: layer[k] for k in ("polygons", "contextScaleM", "detailScaleM", "sizeKb")
+        }
 
     lo_hi = {k: [v["min"], v["max"]] for k, v in VIS.items()}
     palettes = {k: ["#" + c for c in v["palette"]] for k, v in VIS.items()}
@@ -488,8 +532,8 @@ def main(mode):
         "years": years,
         "indices": list(INDICES),
         "season": {"startMonth": SEASON[0], "endMonth": SEASON[1]},
-        "cloudRule": (f"Scenes < {MAX_SCENE_CLOUD}% cloud; QA_PIXEL cloud, cloud shadow, "
-                      "dilated cloud and cirrus masked; saturated pixels removed"),
+        "cloudRule": (f"Scenes < {MAX_SCENE_CLOUD}% cloud; QA_PIXEL fill, cloud, cloud shadow, "
+                      "dilated cloud and cirrus masked; saturated Red/NIR/thermal pixels removed"),
         "composite": "median of per-scene indices",
         "harmonisedToOLI": HARMONISE,
         "edgeBufferM": EDGE_BUFFER_M,
@@ -509,10 +553,8 @@ def main(mode):
             "classes": classes,
             "analysisScaleM": ANALYSIS_SCALE,
             "contextScaleM": CONTEXT_SCALE,
-            "available": sorted(existing_layers()),
-            "layers": {f'{l["index"]}:{l["year"]}': {k: l[k] for k in
-                       ("polygons", "contextScaleM", "detailScaleM", "sizeKb")}
-                       for l in layers},
+            "available": available,
+            "layers": merged_layers,
             "minPolygonPixels": MIN_POLYGON_PIXELS,
             "note": ("Classified vector polygons, not raster tiles: statistics are computed at "
                      f"{ANALYSIS_SCALE} m, zone detail is cut at {ANALYSIS_SCALE} m and the "
@@ -545,7 +587,7 @@ def main(mode):
 
     print(f"{len(rows)} stat rows, {len(chirps_series)} CHIRPS years, "
           f"{sum(len(v) for v in scenes.values())} scenes, "
-          f"{len(layers)} vector layers; inferred rehab years: {inferred}")
+          f"{len(layers)} vector layers written; inferred rehab years: {inferred}")
 
 
 if __name__ == "__main__":
