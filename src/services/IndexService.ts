@@ -8,15 +8,30 @@
 
 export type IndexName = 'NDVI' | 'SAVI' | 'LST' | 'CHIRPS';
 
+export interface ChirpsMeta {
+  collection: string;
+  baselineYears: [number, number] | number[];
+  scaleM: number;
+  file: string;
+}
+
 export interface MetaResponse {
   years: number[];
+  indices?: IndexName[];
   season: { startMonth: number; endMonth: number };
   cloudRule: string;
   /** Free text: the engine reports "median of per-scene indices". */
   composite: string;
   collection: string[];
   palette: string[];
-  domain: { NDVI: [number, number]; SAVI: [number, number] };
+  /** Per-index palettes (e.g., thermal blue-to-red ramp for LST). */
+  palettes?: Partial<Record<IndexName, string[]>>;
+  domain: {
+    NDVI: [number, number];
+    SAVI: [number, number];
+    LST?: [number, number];
+    CHIRPS?: [number, number];
+  };
 
   // ---- fields the Earth Engine engine adds (absent on a bare API) ----
   /** Roy et al. (2016) TM/ETM+ to OLI harmonisation applied? */
@@ -34,6 +49,8 @@ export interface MetaResponse {
   rehabRule?: string;
   /** Each mined zone's own pre-mining mean, the baseline-ratio denominator. */
   baseline?: BaselineMeta;
+  /** CHIRPS annual rainfall & anomaly metadata. */
+  chirps?: ChirpsMeta;
   /** Classified vector index layers, in place of raster tiles. */
   vectors?: VectorLayerMeta;
   /** ISO timestamp of the engine run that produced this data. */
@@ -59,7 +76,7 @@ export interface SurfaceClass {
 export interface VectorLayerMeta {
   /** e.g. "data/index_vectors/{index}/{year}.geojson". */
   urlTemplate: string;
-  classes: Record<IndexName, SurfaceClass[]>;
+  classes: Partial<Record<IndexName, SurfaceClass[]>>;
   analysisScaleM: number;
   contextScaleM: number;
   /** "NDVI:2024" entries the last run wrote. */
