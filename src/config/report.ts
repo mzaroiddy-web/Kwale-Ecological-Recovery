@@ -25,9 +25,9 @@ export const RECOVERY_CLASSES: RecoveryClass[] = [
 export const RECOVERY_CLASS_NOTE =
   'Classes are a convention of this app, not an established standard.';
 
-/** Which class a baseline ratio falls in. Null when there is no ratio. */
+/** Which class a baseline ratio falls in. Null when there is no finite ratio. */
 export function recoveryClassFor(ratio: number | null | undefined): RecoveryClass | null {
-  if (ratio === null || ratio === undefined || Number.isNaN(ratio)) return null;
+  if (ratio === null || ratio === undefined || !Number.isFinite(ratio)) return null;
   return (
     RECOVERY_CLASSES.find(
       (c) => (c.min === null || ratio >= c.min) && (c.max === null || ratio < c.max),
@@ -40,7 +40,7 @@ export function recoveryClassLegend(): string {
   return RECOVERY_CLASSES.map((c) => {
     if (c.min === null) return `${c.label}: below ${c.max?.toFixed(2)}`;
     if (c.max === null) return `${c.label}: ${c.min.toFixed(2)} and above`;
-    return `${c.label}: ${c.min.toFixed(2)} to ${(c.max - 0.01).toFixed(2)}`;
+    return `${c.label}: ${c.min.toFixed(2)} to < ${c.max.toFixed(2)}`;
   }).join(' · ');
 }
 
