@@ -13,11 +13,24 @@ export interface MapSync {
   destroy(): void;
 }
 
+function sameCamera(a: MaplibreMap, b: MaplibreMap): boolean {
+  const ca = a.getCenter();
+  const cb = b.getCenter();
+  return (
+    Math.abs(ca.lng - cb.lng) < 1e-7 &&
+    Math.abs(ca.lat - cb.lat) < 1e-7 &&
+    Math.abs(a.getZoom() - b.getZoom()) < 1e-5 &&
+    Math.abs(a.getBearing() - b.getBearing()) < 1e-5 &&
+    Math.abs(a.getPitch() - b.getPitch()) < 1e-5
+  );
+}
+
 export function syncMaps(a: MaplibreMap, b: MaplibreMap): MapSync {
   let applying = false;
+  let destroyed = false;
 
   const copy = (from: MaplibreMap, to: MaplibreMap) => () => {
-    if (applying) return;
+    if (applying || destroyed || sameCamera(from, to)) return;
     applying = true;
     try {
       to.jumpTo({
@@ -42,6 +55,7 @@ export function syncMaps(a: MaplibreMap, b: MaplibreMap): MapSync {
 
   return {
     destroy() {
+      destroyed = true;
       a.off('move', aToB);
       b.off('move', bToA);
     },
