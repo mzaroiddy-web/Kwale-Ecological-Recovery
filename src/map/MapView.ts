@@ -1,3 +1,4 @@
+cat << 'EOF' > src/map/MapView.ts
 import {
   AttributionControl,
   LngLatBounds,
@@ -23,13 +24,12 @@ import {
 export interface MapViewOptions {
   container: HTMLElement;
   onZoneClick?: (zoneId: string) => void;
-  /** Short label drawn in the corner, e.g. "2019" in compare mode. */
   cornerLabel?: string;
 }
 
-const EMPTY_FC: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
+type GeoData = Parameters<GeoJSONSource['setData']>[0];
+const EMPTY_FC: GeoData = { type: 'FeatureCollection', features: [] };
 
-/** Normalize [lat, lng] config centers into [lng, lat] for MapLibre. */
 function toLngLat(center: readonly [number, number]): [number, number] {
   const [c0, c1] = center;
   return Math.abs(c0) < 20 && Math.abs(c1) > 20 ? [c1, c0] : [c0, c1];
@@ -38,7 +38,6 @@ function toLngLat(center: readonly [number, number]): [number, number] {
 function computeBounds(geojson: unknown): LngLatBounds | null {
   const bounds = new LngLatBounds();
   let hasCoords = false;
-
   const extend = (coords: unknown): void => {
     if (!Array.isArray(coords)) return;
     if (typeof coords[0] === 'number' && typeof coords[1] === 'number') {
@@ -48,7 +47,6 @@ function computeBounds(geojson: unknown): LngLatBounds | null {
       for (const item of coords) extend(item);
     }
   };
-
   const fc = geojson as {
     features?: Array<{ geometry?: { coordinates?: unknown } }>;
     geometry?: { coordinates?: unknown };
@@ -58,11 +56,9 @@ function computeBounds(geojson: unknown): LngLatBounds | null {
   } else if (fc?.geometry) {
     extend(fc.geometry.coordinates);
   }
-
   return hasCoords ? bounds : null;
 }
 
-/** Generate a 12x12 diagonal hatch image for the water mask fill-pattern. */
 function createWaterHatchImage(): { width: number; height: number; data: Uint8Array } {
   const size = 12;
   const canvas = document.createElement('canvas');
@@ -81,23 +77,19 @@ function createWaterHatchImage(): { width: number; height: number; data: Uint8Ar
   ctx.moveTo(size - 2, size + 2);
   ctx.lineTo(size + 2, size - 2);
   ctx.stroke();
-  const imgData = ctx.getImageData(0, 0, size, size);
-  return { width: size, height: size, data: new Uint8Array(imgData.data.buffer) };
+  return { width: size, height: size, data: new Uint8Array(ctx.getImageData(0, 0, size, size).data.buffer) };
 }
 
 export class MapView {
   readonly map: MaplibreMap;
-
   private basemapId: BasemapId = 'light';
   private rasterUrl: string | null = null;
   private surfaceKey: string | null = null;
   private surfaceVisible = true;
   private opacity = 0.85;
-
   private zoneBounds = new Map<string, LngLatBounds>();
   private studyBounds: LngLatBounds | null = null;
   private selectedZoneId: string | null = null;
-
   private readonly onZoneClick?: (zoneId: string) => void;
   private readonly labelEl: HTMLElement | null = null;
   private readonly hoverPopup: Popup;
@@ -105,7 +97,6 @@ export class MapView {
 
   constructor(options: MapViewOptions) {
     this.onZoneClick = options.onZoneClick;
-
     const canvas = document.createElement('div');
     canvas.className = 'map-canvas';
     options.container.appendChild(canvas);
@@ -120,11 +111,7 @@ export class MapView {
     };
 
     const layers: LayerSpecification[] = [
-      {
-        id: 'background',
-        type: 'background',
-        paint: { 'background-color': '#f4f4f0' },
-      },
+      { id: 'background', type: 'background', paint: { 'background-color': '#f4f4f0' } },
     ];
 
     for (const def of BASEMAPS) {
@@ -144,103 +131,16 @@ export class MapView {
     }
 
     layers.push(
-      {
-        id: 'index-surface',
-        type: 'fill',
-        source: 'src-surface',
-        layout: { visibility: 'visible' },
-        paint: {
-          'fill-color': '#F6E8C3',
-          'fill-opacity': this.opacity,
-          'fill-antialias': false,
-        },
-      },
-      {
-        id: 'water-fill',
-        type: 'fill',
-        source: 'src-water',
-        paint: {
-          'fill-color': LAYER_COLORS.water,
-          'fill-opacity': 0.35,
-        },
-      },
-      {
-        id: 'water-outline',
-        type: 'line',
-        source: 'src-water',
-        paint: {
-          'line-color': LAYER_COLORS.water,
-          'line-width': 0.8,
-        },
-      },
-      {
-        id: 'study-area-outline',
-        type: 'line',
-        source: 'src-study-area',
-        paint: {
-          'line-color': LAYER_COLORS.studyArea,
-          'line-width': 1.5,
-          'line-dasharray': [6, 4],
-        },
-      },
-      {
-        id: 'lease-outline',
-        type: 'line',
-        source: 'src-lease',
-        paint: {
-          'line-color': LAYER_COLORS.lease,
-          'line-width': 1.5,
-        },
-      },
-      {
-        id: 'tsf-fill',
-        type: 'fill',
-        source: 'src-tsf',
-        paint: {
-          'fill-color': LAYER_COLORS.tsf,
-          'fill-opacity': 0.12,
-        },
-      },
-      {
-        id: 'tsf-outline',
-        type: 'line',
-        source: 'src-tsf',
-        paint: {
-          'line-color': LAYER_COLORS.tsf,
-          'line-width': 1.2,
-          'line-dasharray': [2, 3],
-        },
-      },
-      {
-        id: 'zones-fill',
-        type: 'fill',
-        source: 'src-zones',
-        paint: {
-          'fill-color': ['get', '_color'],
-          'fill-opacity': ['get', '_baseFillOpacity'],
-        },
-      },
-      {
-        id: 'zones-outline-mined',
-        type: 'line',
-        source: 'src-zones',
-        filter: ['!', ['get', '_isRef']],
-        paint: {
-          'line-color': ['get', '_color'],
-          'line-width': 1.6,
-        },
-      },
-      {
-        id: 'zones-outline-ref',
-        type: 'line',
-        source: 'src-zones',
-        filter: ['get', '_isRef'],
-        paint: {
-          'line-color': ['get', '_color'],
-          'line-width': 1.6,
-          'line-dasharray': [4, 3],
-        },
-      },
+      { id: 'index-surface', type: 'fill', source: 'src-surface', paint: { 'fill-color': '#F6E8C3', 'fill-opacity': this.opacity, 'fill-antialias': false } },
+      { id: 'water-fill', type: 'fill', source: 'src-water', paint: { 'fill-color': LAYER_COLORS.water, 'fill-opacity': 0.35 } },
+      { id: 'water-outline', type: 'line', source: 'src-water', paint: { 'line-color': LAYER_COLORS.water, 'line-width': 0.8 } },
+      { id: 'study-area-outline', type: 'line', source: 'src-study-area', paint: { 'line-color': LAYER_COLORS.studyArea, 'line-width': 1.5, 'line-dasharray': [6, 4] } },
+      { id: 'lease-outline', type: 'line', source: 'src-lease', paint: { 'line-color': LAYER_COLORS.lease, 'line-width': 1.5 } },
+      { id: 'tsf-fill', type: 'fill', source: 'src-tsf', paint: { 'fill-color': LAYER_COLORS.tsf, 'fill-opacity': 0.12 } },
+      { id: 'tsf-outline', type: 'line', source: 'src-tsf', paint: { 'line-color': LAYER_COLORS.tsf, 'line-width': 1.2, 'line-dasharray': [2, 3] } },
+      { id: 'zones-fill', type: 'fill', source: 'src-zones', paint: { 'fill-color': ['get', '_color'], 'fill-opacity': ['get', '_baseFillOpacity'] } },
+      { id: 'zones-outline-mined', type: 'line', source: 'src-zones', filter: ['!', ['get', '_isRef']], paint: { 'line-color': ['get', '_color'], 'line-width': 1.6 } },
+      { id: 'zones-outline-ref', type: 'line', source: 'src-zones', filter: ['get', '_isRef'], paint: { 'line-color': ['get', '_color'], 'line-width': 1.6, 'line-dasharray': [4, 3] } },
     );
 
     this.map = new MaplibreMap({
@@ -257,12 +157,7 @@ export class MapView {
     this.map.addControl(new ScaleControl({ maxWidth: 120, unit: 'metric' }), 'bottom-left');
     this.map.addControl(new AttributionControl({ compact: true }), 'bottom-right');
 
-    this.hoverPopup = new Popup({
-      closeButton: false,
-      closeOnClick: false,
-      offset: 10,
-      className: 'map-hover-tooltip',
-    });
+    this.hoverPopup = new Popup({ closeButton: false, closeOnClick: false, offset: 10, className: 'map-hover-tooltip' });
 
     this.map.on('load', () => {
       if (!this.map.hasImage('water-hatch')) {
@@ -276,30 +171,22 @@ export class MapView {
       const zoneId = e.features?.[0]?.properties?._zoneId;
       if (zoneId) this.onZoneClick?.(String(zoneId));
     });
-
     this.map.on('mousemove', 'zones-fill', (e) => {
       const name = e.features?.[0]?.properties?._zoneName;
       if (!name) return;
       this.map.getCanvas().style.cursor = 'pointer';
       this.hoverPopup.setLngLat(e.lngLat).setText(String(name)).addTo(this.map);
     });
-
     this.map.on('mouseleave', 'zones-fill', () => {
       this.map.getCanvas().style.cursor = '';
       this.hoverPopup.remove();
     });
-
     this.map.on('mousemove', 'tsf-fill', (e) => {
-      if (!e.features?.length) return;
-      this.hoverPopup
-        .setLngLat(e.lngLat)
-        .setText('Tailings storage facility (display only)')
-        .addTo(this.map);
+      if (e.features?.length) {
+        this.hoverPopup.setLngLat(e.lngLat).setText('Tailings storage facility (display only)').addTo(this.map);
+      }
     });
-
-    this.map.on('mouseleave', 'tsf-fill', () => {
-      this.hoverPopup.remove();
-    });
+    this.map.on('mouseleave', 'tsf-fill', () => this.hoverPopup.remove());
 
     if (options.cornerLabel !== undefined) {
       const label = document.createElement('div');
@@ -322,11 +209,7 @@ export class MapView {
     for (const def of BASEMAPS) {
       const layerId = `basemap-${def.id}`;
       if (this.map.getLayer(layerId)) {
-        this.map.setLayoutProperty(
-          layerId,
-          'visibility',
-          def.id === id ? 'visible' : 'none',
-        );
+        this.map.setLayoutProperty(layerId, 'visibility', def.id === id ? 'visible' : 'none');
       }
     }
   }
@@ -342,14 +225,12 @@ export class MapView {
       return;
     }
     this.pendingFit = null;
-
     if (fit.kind === 'study') {
       if (this.studyBounds && !this.studyBounds.isEmpty()) {
         this.map.fitBounds(this.studyBounds, { padding: 16, duration: 0 });
       }
       return;
     }
-
     const bounds = this.zoneBounds.get(fit.zoneId);
     if (bounds && !bounds.isEmpty()) {
       this.map.fitBounds(bounds, { padding: 32, maxZoom: 15, duration: 350 });
@@ -358,12 +239,10 @@ export class MapView {
 
   setGeo(bundle: GeoBundle, zoneViews: ZoneView[]): void {
     this.zoneBounds.clear();
-
     const setData = (sourceId: string, data: unknown) => {
       const src = this.map.getSource(sourceId) as GeoJSONSource | undefined;
-      src?.setData((data as GeoJSON.GeoJSON) ?? EMPTY_FC);
+      src?.setData((data as GeoData) ?? EMPTY_FC);
     };
-
     setData('src-water', bundle.water);
     setData('src-study-area', bundle.studyArea);
     setData('src-lease', bundle.miningLease);
@@ -371,13 +250,11 @@ export class MapView {
 
     const zonesFc = buildZoneFeatureCollection(bundle.zones, zoneViews);
     setData('src-zones', zonesFc);
-
     for (const feature of zonesFc.features) {
       const id = feature.properties?._zoneId;
       const b = computeBounds(feature);
       if (id && b) this.zoneBounds.set(String(id), b);
     }
-
     this.studyBounds = computeBounds(bundle.studyArea);
     this.applyFit({ kind: 'study' });
     this.applySelectionPaint();
@@ -386,21 +263,11 @@ export class MapView {
   private applySelectionPaint(): void {
     const sel = this.selectedZoneId ?? '';
     if (this.map.getLayer('zones-fill')) {
-      this.map.setPaintProperty('zones-fill', 'fill-opacity', [
-        'case',
-        ['==', ['get', '_zoneId'], sel],
-        0.35,
-        ['get', '_baseFillOpacity'],
-      ]);
+      this.map.setPaintProperty('zones-fill', 'fill-opacity', ['case', ['==', ['get', '_zoneId'], sel], 0.35, ['get', '_baseFillOpacity']]);
     }
-    for (const outlineId of ['zones-outline-mined', 'zones-outline-ref']) {
-      if (this.map.getLayer(outlineId)) {
-        this.map.setPaintProperty(outlineId, 'line-width', [
-          'case',
-          ['==', ['get', '_zoneId'], sel],
-          3,
-          1.6,
-        ]);
+    for (const id of ['zones-outline-mined', 'zones-outline-ref']) {
+      if (this.map.getLayer(id)) {
+        this.map.setPaintProperty(id, 'line-width', ['case', ['==', ['get', '_zoneId'], sel], 3, 1.6]);
       }
     }
   }
@@ -419,15 +286,12 @@ export class MapView {
     this.applyFit({ kind: 'study' });
   }
 
-  /** Add, replace, or remove the index raster tile layer according to the tile state. */
   setTile(tileState: TileState): void {
     const url = tileState.status === 'ready' ? tileState.tile?.urlTemplate ?? null : null;
     if (url === this.rasterUrl) return;
     this.rasterUrl = url;
-
     if (this.map.getLayer('index-tile')) this.map.removeLayer('index-tile');
     if (this.map.getSource('src-index-tile')) this.map.removeSource('src-index-tile');
-
     if (!url) return;
 
     this.map.addSource('src-index-tile', {
@@ -437,21 +301,13 @@ export class MapView {
       maxzoom: 19,
       attribution: tileState.tile?.attribution ?? '',
     });
-
     const beforeLayer = this.map.getLayer('index-surface') ? 'index-surface' : undefined;
     this.map.addLayer(
-      {
-        id: 'index-tile',
-        type: 'raster',
-        source: 'src-index-tile',
-        layout: { visibility: this.surfaceVisible ? 'visible' : 'none' },
-        paint: { 'raster-opacity': this.opacity },
-      },
+      { id: 'index-tile', type: 'raster', source: 'src-index-tile', layout: { visibility: this.surfaceVisible ? 'visible' : 'none' }, paint: { 'raster-opacity': this.opacity } },
       beforeLayer,
     );
   }
 
-  /** Draw the classified vector index surface. */
   setSurface(state: SurfaceState): void {
     const surface = state.status === 'ready' ? state.surface : null;
     const key = surface ? `${surface.index}:${surface.year}` : null;
@@ -463,14 +319,9 @@ export class MapView {
       src?.setData(EMPTY_FC);
       return;
     }
-
-    src?.setData(surface.geojson as GeoJSON.GeoJSON);
+    src?.setData(surface.geojson as GeoData);
     if (this.map.getLayer('index-surface')) {
-      this.map.setPaintProperty(
-        'index-surface',
-        'fill-color',
-        buildSurfaceColorExpression(surface.classes),
-      );
+      this.map.setPaintProperty('index-surface', 'fill-color', buildSurfaceColorExpression(surface.classes));
       this.map.setPaintProperty('index-surface', 'fill-opacity', this.opacity);
     }
   }
@@ -479,30 +330,19 @@ export class MapView {
     if (visible === this.surfaceVisible) return;
     this.surfaceVisible = visible;
     const vis = visible ? 'visible' : 'none';
-    if (this.map.getLayer('index-surface')) {
-      this.map.setLayoutProperty('index-surface', 'visibility', vis);
-    }
-    if (this.map.getLayer('index-tile')) {
-      this.map.setLayoutProperty('index-tile', 'visibility', vis);
-    }
+    if (this.map.getLayer('index-surface')) this.map.setLayoutProperty('index-surface', 'visibility', vis);
+    if (this.map.getLayer('index-tile')) this.map.setLayoutProperty('index-tile', 'visibility', vis);
   }
 
   setRasterOpacity(opacity: number): void {
     this.opacity = opacity;
-    if (this.map.getLayer('index-surface')) {
-      this.map.setPaintProperty('index-surface', 'fill-opacity', opacity);
-    }
-    if (this.map.getLayer('index-tile')) {
-      this.map.setPaintProperty('index-tile', 'raster-opacity', opacity);
-    }
+    if (this.map.getLayer('index-surface')) this.map.setPaintProperty('index-surface', 'fill-opacity', opacity);
+    if (this.map.getLayer('index-tile')) this.map.setPaintProperty('index-tile', 'raster-opacity', opacity);
   }
 
-  /** Call whenever the frame changes size: panels opening, compare toggling. */
   invalidate(): void {
     this.map.resize();
-    if (this.pendingFit && this.hasSize()) {
-      this.applyFit(this.pendingFit);
-    }
+    if (this.pendingFit && this.hasSize()) this.applyFit(this.pendingFit);
   }
 
   destroy(): void {
@@ -511,3 +351,6 @@ export class MapView {
     this.labelEl?.remove();
   }
 }
+EOF
+
+npm run build
