@@ -3,20 +3,10 @@
  *
  * Nothing here comes from Earth Engine. Values are generated from a seeded RNG
  * so that the same year/zone/index always yields the same number.
- *
- * Narrative encoded in the data:
- *  - mined zones sit at near-forest values before MINING_START_YEAR, drop sharply
- *    during the disturbance years, then recover asymptotically towards, but not
- *    quite to, the reference level;
- *  - reference forests stay stable with small inter-annual noise;
- *  - a handful of years have low valid-pixel counts, so the UI's
- *    "low data quality" flag gets exercised;
- *  - tiles are unavailable (null), so the map's "raster preview not connected"
- *    notice gets exercised.
  */
 
 import { MINING_START_YEAR, SEASON, YEARS } from '../config/app';
-import { INDEX_DOMAIN, INDEX_PALETTE } from '../config/palette';
+import { INDEX_DOMAIN, INDEX_PALETTE, INDEX_PALETTES } from '../config/palette';
 import { availableZones, type ZoneConfig } from '../config/zones';
 import { seededNoise, seededRng, seededUnit } from './rng';
 import {
@@ -31,6 +21,8 @@ import {
   type StatsResponse,
   type TileResponse,
 } from './IndexService';
+
+const VALID_INDICES: ReadonlySet<string> = new Set<IndexName>(['NDVI', 'SAVI', 'LST', 'CHIRPS']);
 
 const COLLECTIONS = [
   'LANDSAT/LT05/C02/T1_L2',
@@ -58,8 +50,20 @@ function signedUnit(...parts: Array<string | number>): number {
   return seededUnit(...parts) * 2 - 1;
 }
 
+/** Study-area CHIRPS rainfall anomaly (%) for a year. */
+function chirpsAnomaly(year: number): number {
+  return seededNoise('chirps', year) * 32;
+}
+
 /** Reference-forest mean for a year: stable, mild noise. */
 function referenceMean(zone: ZoneConfig, year: number, index: IndexName): number {
+  if (index === 'CHIRPS') return chirpsAnomaly(year);
+  if (index === 'LST') {
+    const base = 28.6;
+    const zoneOffset = signedUnit(zone.id, index) * 0.7;
+    const wobble = seededNoise(zone.id, index, year, 'ref') * 1.1;
+    return base + zoneOffset + wobble;
+  }
   const base = index === 'NDVI' ? 0.74 : 0.82;
   const zoneOffset = signedUnit(zone.id, index) * 0.03;
   const wobble = seededNoise(zone.id, index, year, 'ref') * 0.035;
@@ -67,17 +71,34 @@ function referenceMean(zone: ZoneConfig, year: number, index: IndexName): number
 }
 
 /**
- * Mined-zone mean: pre-mining plateau, disturbance trough, logistic recovery.
- * Each zone gets its own disturbance timing and recovery rate from the seed.
+ * Mined-zone mean: pre-mining plateau, disturbance trough (or thermal peak for LST),
+ * then asymptotic recovery toward pre-mining conditions.
  */
 function minedMean(zone: ZoneConfig, year: number, index: IndexName): number {
+  if (index === 'CHIRPS') return chirpsAnomaly(year);
+
   const r = seededRng(zone.id, 'profile');
   const startOffset = Math.floor(r() * 5); // 0-4 years after mining start
   const disturbStart = MINING_START_YEAR + startOffset;
   const disturbLength = 2 + Math.floor(r() * 3); // 2-4 years stripped
   const rehabStart = disturbStart + disturbLength;
-  const recoveryRate = 0.18 + r() * 0.14; // per-year exponential rate
-  const ceiling = 0.76 + r() * 0.14; // fraction of intact value eventually reached
+  const recoveryRate = 0.18 + r() * 0.14;
+  const ceiling = 0.76 + r() * 0.14;
+
+  if (index === 'LST') {
+    const intact = 29.8;
+    const stripped = 36.8;
+    const target = stripped - (stripped - intact) * ceiling;
+    const noise = seededNoise(zone.id, index, year, 'mined') * 1.0;
+
+    if (year < disturbStart) return intact + noise;
+    if (year < rehabStart) {
+      const t = (year - disturbStart + 1) / disturbLength;
+      return intact + (stripped - intact) * Math.min(1, t) + noise * 0.5;
+    }
+    const recovered = 1 - Math.exp(-recoveryRate * (year - rehabStart));
+    return stripped + (target - stripped) * recovered + noise;
+  }
 
   const intact = index === 'NDVI' ? 0.71 : 0.79;
   const stripped = index === 'NDVI' ? 0.09 : 0.11;
@@ -99,16 +120,12 @@ function minedMean(zone: ZoneConfig, year: number, index: IndexName): number {
 function rowFor(zone: ZoneConfig, year: number, index: IndexName, areaHa: number): StatRow {
   const totalPixels = totalPixelsFor(areaHa);
 
-  // Valid-pixel fraction: usually good, deliberately poor in a few years.
   const poor = POOR_COVERAGE_YEARS.has(year);
   const base = poor ? 0.35 : 0.9;
   const spread = poor ? 0.3 : 0.09;
   let fraction = clamp(base + seededNoise(zone.id, year, 'valid') * spread, 0, 1);
 
-  // Landsat 7 SLC-off gaps cost a little coverage in 2003-2012.
   if (year >= 2003 && year <= 2012) fraction *= 0.88;
-
-  // One total loss, so the null-handling path is exercised.
   if (year === 2008 && zone.type === 'mined') fraction = 0;
 
   const validPixels = Math.round(totalPixels * fraction);
@@ -122,14 +139,24 @@ function rowFor(zone: ZoneConfig, year: number, index: IndexName, areaHa: number
   const [dMin, dMax] = INDEX_DOMAIN[index];
   const mean = clamp(raw, dMin, dMax);
 
-  // Spatial SD: mined zones are patchier than closed-canopy forest, and a
-  // thinner valid-pixel sample is noisier.
-  const sdBase = zone.type === 'reference' ? 0.045 : 0.085;
-  const sd = clamp(
-    sdBase + seededUnit(zone.id, year, index, 'sd') * 0.03 + (1 - fraction) * 0.02,
-    0.01,
-    0.4,
-  );
+  let sd: number;
+  if (index === 'LST') {
+    const sdBase = zone.type === 'reference' ? 0.85 : 1.55;
+    sd = clamp(
+      sdBase + seededUnit(zone.id, year, index, 'sd') * 0.6 + (1 - fraction) * 0.4,
+      0.2,
+      4.5,
+    );
+  } else if (index === 'CHIRPS') {
+    sd = 0;
+  } else {
+    const sdBase = zone.type === 'reference' ? 0.045 : 0.085;
+    sd = clamp(
+      sdBase + seededUnit(zone.id, year, index, 'sd') * 0.03 + (1 - fraction) * 0.02,
+      0.01,
+      0.4,
+    );
+  }
 
   return {
     zoneId: zone.id,
@@ -223,7 +250,7 @@ export class MockIndexService implements IndexService {
   }
 
   private assertIndex(index: string): void {
-    if (index !== 'NDVI' && index !== 'SAVI') {
+    if (!VALID_INDICES.has(index)) {
       throw new IndexServiceError('BAD_REQUEST', `Unknown index '${index}'`, 400);
     }
   }
@@ -232,12 +259,24 @@ export class MockIndexService implements IndexService {
     await this.delay('meta');
     return {
       years: [...YEARS],
+      indices: ['NDVI', 'SAVI', 'LST'],
       season: { startMonth: SEASON.startMonth, endMonth: SEASON.endMonth },
       cloudRule: CLOUD_RULE,
       composite: 'median',
       collection: [...COLLECTIONS],
       palette: [...INDEX_PALETTE],
-      domain: { NDVI: [...INDEX_DOMAIN.NDVI], SAVI: [...INDEX_DOMAIN.SAVI] },
+      palettes: {
+        NDVI: [...INDEX_PALETTES.NDVI],
+        SAVI: [...INDEX_PALETTES.SAVI],
+        LST: [...INDEX_PALETTES.LST],
+        CHIRPS: [...INDEX_PALETTES.CHIRPS],
+      },
+      domain: {
+        NDVI: [...INDEX_DOMAIN.NDVI],
+        SAVI: [...INDEX_DOMAIN.SAVI],
+        LST: [...INDEX_DOMAIN.LST],
+        CHIRPS: [...INDEX_DOMAIN.CHIRPS],
+      },
     };
   }
 
