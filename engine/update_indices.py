@@ -1,4 +1,4 @@
-"""Kwale Dune Recovery Monitor - Earth Engine engine (scheduled run).
+"""Kwale Ecological Recovery - Earth Engine engine (scheduled run).
 
 Computes yearly dry-season NDVI/SAVI/LST composites from Landsat 5/7/8/9 Collection 2
 Level-2, annual CHIRPS v2.0 rainfall anomalies (vs. 1991-2020 climatology), zone
@@ -220,8 +220,8 @@ def fetch_chirps_series(years):
     chirps = ee.ImageCollection(CHIRPS_COLLECTION).filterBounds(region)
     c_start, c_end = CHIRPS_CLIM_YEARS
     n_clim_years = c_end - c_start + 1
-    clim_img = (chirps.filterDate(f"{c_start}-01-01", f"{c_end}-12-31")
-                .sum().divide(n_clim_years).rename("clim_mm"))
+    clim_img = (chirps.filterDate(f"{c_start}-01-01", f"{c_end + 1}-01-01")
+            .sum().divide(n_clim_years).rename("clim_mm"))
 
     clim_mean = clim_img.reduceRegion(
         reducer=ee.Reducer.mean(), geometry=region, scale=CHIRPS_SCALE, maxPixels=1e9
@@ -234,7 +234,7 @@ def fetch_chirps_series(years):
         y = ee.Number(y)
         start = ee.Date.fromYMD(y, 1, 1)
         end = start.advance(1, "year")
-        rain_img = chirps.filterDate(start, end).sum().rename("rain_mm")
+        rain_img = chirps_years = [y for y in years if y < today.year]
         stats = rain_img.reduceRegion(
             reducer=ee.Reducer.mean(), geometry=region, scale=CHIRPS_SCALE, maxPixels=1e9
         )
