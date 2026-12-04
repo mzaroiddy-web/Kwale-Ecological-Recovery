@@ -85,12 +85,12 @@ export function formatSlope(value: number | null | undefined, index?: IndexName)
   return `${sign}${formatted}${unit} yr⁻¹`;
 }
 
-/** Whole count with thousands separators: 1 684 */
+/** Whole count with thin-space thousands separators: 1 684 */
 export function formatCount(value: number | null | undefined): string {
   if (isMissing(value)) return MISSING;
   return Math.round(value as number)
     .toString()
-    .replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+    .replace(/\B(?=(\d{3})+(?!\d))/g, '\u2009');
 }
 
 /** Year, or an em dash when there is none. */

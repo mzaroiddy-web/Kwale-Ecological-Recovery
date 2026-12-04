@@ -1,115 +1,82 @@
 /**
- * Year selector: a range slider with previous/next buttons, the season window
- * label, and a data-quality flag when the selected year is thin.
- *
- * The slider is a native <input type="range">, so arrow keys, Home/End and
- * Page Up/Down work without extra code.
+ * Compare mode: a switch, plus a second year selector that appears when it is
+ * on. The map region reacts by opening a second synced MapLibre GL map.
  */
 
-import { LOW_QUALITY_THRESHOLD, YEAR_END, YEAR_START, seasonLabel } from '../config/app';
+import { seasonLabel } from '../config/app';
 import type { AppController } from '../state/controller';
-import { drawnZoneIds, isLowQuality, statRow } from '../state/selectors';
-import { OPEN_REPORT_EVENT } from './ReportBuilder';
 import { el } from '../ui/dom';
 
-export function YearSelector(controller: AppController): HTMLElement {
-  const years = () => controller.state.years;
-
-  const slider = el('input', {
-    type: 'range',
-    min: String(years()[0] ?? YEAR_START),
-    max: String(years()[years().length - 1] ?? YEAR_END),
-    step: '1',
-    value: String(controller.state.year),
-    id: 'year-slider',
-    'aria-label': 'Analysis year',
+export function CompareControl(controller: AppController): HTMLElement {
+  const checkbox = el('input', {
+    type: 'checkbox',
+    id: 'compare-toggle',
   }) as HTMLInputElement;
+  checkbox.checked = controller.state.compare;
 
-  const prev = el('button', {
-    type: 'button',
-    'aria-label': 'Previous year',
-    title: 'Previous year',
-    text: '‹',
-  });
-  const next = el('button', {
-    type: 'button',
-    'aria-label': 'Next year',
-    title: 'Next year',
-    text: '›',
-  });
+  const select = el('select', {
+    id: 'compare-year',
+    'aria-label': 'Comparison year',
+  }) as HTMLSelectElement;
 
-  const value = el('span', {
-    class: 'year-value',
-    'aria-live': 'polite',
-    text: String(controller.state.year),
-  });
-  const season = el('span', { class: 'season-window', text: seasonLabel(controller.state.year) });
-  const flag = el('span', {
-    class: 'quality-flag',
-    'data-tour': 'quality',
-    text: 'Low data quality',
-    title: 'Fewer than 70 % of pixels were valid in at least one zone this year',
-  });
-  flag.hidden = true;
-
-  slider.addEventListener('input', () => controller.setYear(Number(slider.value)));
-  prev.addEventListener('click', () => controller.stepYear(-1));
-  next.addEventListener('click', () => controller.stepYear(1));
-
-  const sync = () => {
-    const state = controller.state;
-    const first = state.years[0] ?? YEAR_START;
-    const last = state.years[state.years.length - 1] ?? YEAR_END;
-    slider.min = String(first);
-    slider.max = String(last);
-    slider.value = String(state.year);
-    value.textContent = String(state.year);
-    season.textContent =
-      state.index === 'CHIRPS' ? `Annual ${state.year}` : seasonLabel(state.year);
-    prev.disabled = state.year <= first;
-    next.disabled = state.year >= last;
-
-    if (state.index === 'CHIRPS') {
-      flag.hidden = true;
-      return;
-    }
-
-    const threshold = state.meta?.lowQualityThreshold ?? LOW_QUALITY_THRESHOLD;
-    flag.title = `Fewer than ${Math.round(threshold * 100)} % of pixels were valid in at least one zone this year`;
-    const anyLow = drawnZoneIds(state).some((zoneId) =>
-      isLowQuality(statRow(state.statsRows, zoneId, state.year), threshold),
+  const fillYears = () => {
+    const current = controller.state.compareYear;
+    select.replaceChildren(
+      ...controller.state.years.map((year) =>
+        el('option', { value: String(year), text: String(year) }),
+      ),
     );
-    flag.hidden = !anyLow;
+    select.value = String(current);
   };
+  fillYears();
 
-  controller.store.watch((s) => s.year, sync);
-  controller.store.watch((s) => s.years, sync);
-  controller.store.watch((s) => s.index, sync);
-  controller.store.watch((s) => s.meta, sync);
-  controller.store.watch((s) => s.statsRows, sync);
-  controller.store.watch((s) => s.zoneFeatures, sync);
-  sync();
+  const season = el('span', { class: 'season-window' });
 
-  // Opens the report builder with this year already chosen as the status year.
-  const reportButton = el('button', {
-    type: 'button',
-    class: 'year-report',
-    text: 'Report on this year',
-  });
-  reportButton.addEventListener('click', () => {
-    window.dispatchEvent(
-      new CustomEvent(OPEN_REPORT_EVENT, {
-        detail: { year: controller.state.year, type: 'status', trigger: reportButton },
-      }),
-    );
-  });
+  const syncSeason = () => {
+    const { compareYear, index } = controller.state;
+    season.textContent = index === 'CHIRPS' ? `Annual ${compareYear}` : seasonLabel(compareYear);
+  };
+  syncSeason();
 
-  return el('div', { class: 'rail-block', 'data-tour': 'year' }, [
-    el('span', { class: 'label', text: 'Year' }),
-    el('div', { class: 'year-row' }, [prev, value, next]),
-    slider,
-    el('div', { class: 'year-row' }, [season]),
-    flag,
-    reportButton,
+  const secondary = el('div', { class: 'rail-block' }, [
+    el('div', { class: 'year-row' }, [
+      el('label', { for: 'compare-year', class: 'hint', text: 'Second year' }),
+      select,
+    ]),
+    season,
+  ]);
+  secondary.hidden = !controller.state.compare;
+
+  checkbox.addEventListener('change', () => controller.setCompare(checkbox.checked));
+  select.addEventListener('change', () => controller.setCompareYear(Number(select.value)));
+
+  controller.store.watch(
+    (s) => s.compare,
+    (compare) => {
+      checkbox.checked = compare;
+      secondary.hidden = !compare;
+    },
+  );
+
+  controller.store.watch((s) => s.years, fillYears);
+  controller.store.watch((s) => s.index, syncSeason);
+
+  controller.store.watch(
+    (s) => s.compareYear,
+    (year) => {
+      select.value = String(year);
+      syncSeason();
+    },
+  );
+
+  return el('div', { class: 'rail-block', 'data-tour': 'compare' }, [
+    el('span', { class: 'label', text: 'Compare' }),
+    el('div', { class: 'switch-row' }, [
+      el('label', { class: 'switch', for: 'compare-toggle' }, [
+        checkbox,
+        'Two years side by side',
+      ]),
+    ]),
+    secondary,
   ]);
 }
