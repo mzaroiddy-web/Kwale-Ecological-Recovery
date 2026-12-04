@@ -1,4 +1,14 @@
-import maplibregl from 'maplibre-gl';
+import {
+  AttributionControl,
+  LngLatBounds,
+  Map as MaplibreMap,
+  NavigationControl,
+  Popup,
+  ScaleControl,
+  type GeoJSONSource,
+  type LayerSpecification,
+  type StyleSpecification,
+} from 'maplibre-gl';
 import { MAP_DEFAULT_CENTER, MAP_DEFAULT_ZOOM } from '../config/app';
 import type { GeoBundle } from '../services/geoData';
 import type { BasemapId, SurfaceState, TileState } from '../state/appState';
@@ -19,14 +29,14 @@ export interface MapViewOptions {
 
 const EMPTY_FC: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
 
-/** Normalize [lat, lng] config centers (Leaflet convention) into [lng, lat] for MapLibre. */
+/** Normalize [lat, lng] config centers into [lng, lat] for MapLibre. */
 function toLngLat(center: readonly [number, number]): [number, number] {
   const [c0, c1] = center;
   return Math.abs(c0) < 20 && Math.abs(c1) > 20 ? [c1, c0] : [c0, c1];
 }
 
-function computeBounds(geojson: unknown): maplibregl.LngLatBounds | null {
-  const bounds = new maplibregl.LngLatBounds();
+function computeBounds(geojson: unknown): LngLatBounds | null {
+  const bounds = new LngLatBounds();
   let hasCoords = false;
 
   const extend = (coords: unknown): void => {
@@ -39,7 +49,10 @@ function computeBounds(geojson: unknown): maplibregl.LngLatBounds | null {
     }
   };
 
-  const fc = geojson as { features?: Array<{ geometry?: { coordinates?: unknown } }>; geometry?: { coordinates?: unknown } };
+  const fc = geojson as {
+    features?: Array<{ geometry?: { coordinates?: unknown } }>;
+    geometry?: { coordinates?: unknown };
+  };
   if (Array.isArray(fc?.features)) {
     for (const f of fc.features) extend(f.geometry?.coordinates);
   } else if (fc?.geometry) {
@@ -73,7 +86,7 @@ function createWaterHatchImage(): { width: number; height: number; data: Uint8Ar
 }
 
 export class MapView {
-  readonly map: maplibregl.Map;
+  readonly map: MaplibreMap;
 
   private basemapId: BasemapId = 'light';
   private rasterUrl: string | null = null;
@@ -81,13 +94,13 @@ export class MapView {
   private surfaceVisible = true;
   private opacity = 0.85;
 
-  private zoneBounds = new Map<string, maplibregl.LngLatBounds>();
-  private studyBounds: maplibregl.LngLatBounds | null = null;
+  private zoneBounds = new Map<string, LngLatBounds>();
+  private studyBounds: LngLatBounds | null = null;
   private selectedZoneId: string | null = null;
 
   private readonly onZoneClick?: (zoneId: string) => void;
   private readonly labelEl: HTMLElement | null = null;
-  private readonly hoverPopup: maplibregl.Popup;
+  private readonly hoverPopup: Popup;
   private pendingFit: { kind: 'study' } | { kind: 'zone'; zoneId: string } | null = null;
 
   constructor(options: MapViewOptions) {
@@ -97,7 +110,7 @@ export class MapView {
     canvas.className = 'map-canvas';
     options.container.appendChild(canvas);
 
-    const sources: maplibregl.StyleSpecification['sources'] = {
+    const sources: StyleSpecification['sources'] = {
       'src-surface': { type: 'geojson', data: EMPTY_FC },
       'src-water': { type: 'geojson', data: EMPTY_FC },
       'src-study-area': { type: 'geojson', data: EMPTY_FC },
@@ -106,7 +119,7 @@ export class MapView {
       'src-zones': { type: 'geojson', data: EMPTY_FC },
     };
 
-    const layers: maplibregl.LayerSpecification[] = [
+    const layers: LayerSpecification[] = [
       {
         id: 'background',
         type: 'background',
@@ -230,7 +243,7 @@ export class MapView {
       },
     );
 
-    this.map = new maplibregl.Map({
+    this.map = new MaplibreMap({
       container: canvas,
       style: { version: 8, sources, layers },
       center: toLngLat(MAP_DEFAULT_CENTER),
@@ -240,11 +253,11 @@ export class MapView {
       dragRotate: false,
     });
 
-    this.map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
-    this.map.addControl(new maplibregl.ScaleControl({ maxWidth: 120, unit: 'metric' }), 'bottom-left');
-    this.map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-right');
+    this.map.addControl(new NavigationControl({ showCompass: false }), 'top-right');
+    this.map.addControl(new ScaleControl({ maxWidth: 120, unit: 'metric' }), 'bottom-left');
+    this.map.addControl(new AttributionControl({ compact: true }), 'bottom-right');
 
-    this.hoverPopup = new maplibregl.Popup({
+    this.hoverPopup = new Popup({
       closeButton: false,
       closeOnClick: false,
       offset: 10,
@@ -259,7 +272,6 @@ export class MapView {
       }
     });
 
-    // Zone click & hover tooltip
     this.map.on('click', 'zones-fill', (e) => {
       const zoneId = e.features?.[0]?.properties?._zoneId;
       if (zoneId) this.onZoneClick?.(String(zoneId));
@@ -277,7 +289,6 @@ export class MapView {
       this.hoverPopup.remove();
     });
 
-    // TSF display-only hover tooltip
     this.map.on('mousemove', 'tsf-fill', (e) => {
       if (!e.features?.length) return;
       this.hoverPopup
@@ -349,7 +360,7 @@ export class MapView {
     this.zoneBounds.clear();
 
     const setData = (sourceId: string, data: unknown) => {
-      const src = this.map.getSource(sourceId) as maplibregl.GeoJSONSource | undefined;
+      const src = this.map.getSource(sourceId) as GeoJSONSource | undefined;
       src?.setData((data as GeoJSON.GeoJSON) ?? EMPTY_FC);
     };
 
@@ -447,7 +458,7 @@ export class MapView {
     if (key === this.surfaceKey) return;
     this.surfaceKey = key;
 
-    const src = this.map.getSource('src-surface') as maplibregl.GeoJSONSource | undefined;
+    const src = this.map.getSource('src-surface') as GeoJSONSource | undefined;
     if (!surface) {
       src?.setData(EMPTY_FC);
       return;
