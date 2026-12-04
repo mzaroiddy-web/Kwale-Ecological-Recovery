@@ -63,6 +63,7 @@ jobs:
             echo "No change in the derived data; nothing to commit."
           else
             git commit -m "data: refresh Earth Engine indices (${{ inputs.mode || 'incremental' }})"
+            git pull --rebase
             git push
             echo "Committed refreshed data."
           fi
