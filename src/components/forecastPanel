@@ -10,6 +10,16 @@ export interface ForecastPanelHandle {
   destroy(): void;
 }
 
+const HORIZON_YEARS = [2030, 2032, 2035] as const;
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
 export function createForecastPanel(controller: AppController): ForecastPanelHandle {
   const el = document.createElement('section');
   el.id = 'forecastView';
@@ -31,9 +41,9 @@ export function createForecastPanel(controller: AppController): ForecastPanelHan
       <label class="fc-control">
         <span>Forecast Horizon</span>
         <select data-fc="horizon">
-          <option value="2030">2030 (4 yrs)</option>
-          <option value="2032">2032 (6 yrs)</option>
-          <option value="2035" selected>2035 (9 yrs)</option>
+          <option value="2030">2030</option>
+          <option value="2032">2032</option>
+          <option value="2035" selected>2035</option>
         </select>
       </label>
 
@@ -111,6 +121,15 @@ export function createForecastPanel(controller: AppController): ForecastPanelHan
       return;
     }
 
+    // Keep horizon span labels accurate as new seasons are added.
+    HORIZON_YEARS.forEach((yr, i) => {
+      const opt = horizonEl.options[i];
+      if (!opt) return;
+      const span = Math.max(0, yr - vm.lastHistYear);
+      opt.textContent = `${yr} (${span} yr${span === 1 ? '' : 's'})`;
+    });
+
+    // Populate zone dropdown once mined zones are loaded; disable for study-area CHIRPS.
     if (zoneEl.options.length <= 1 && vm.availableZones.length > 0) {
       for (const z of vm.availableZones) {
         const opt = document.createElement('option');
@@ -118,6 +137,10 @@ export function createForecastPanel(controller: AppController): ForecastPanelHan
         opt.textContent = z.name;
         zoneEl.appendChild(opt);
       }
+    }
+    zoneEl.disabled = vm.index === 'CHIRPS';
+    if (zoneEl.value !== vm.focusZoneId) {
+      zoneEl.value = vm.focusZoneId;
     }
 
     const cfg = getParamConfig(vm.index);
@@ -135,7 +158,7 @@ export function createForecastPanel(controller: AppController): ForecastPanelHan
 
     kpisEl.innerHTML = `
       <div class="kpi-card">
-        <div class="kpi-label">${vm.lastHistYear} Observed (${vm.focusZoneName})</div>
+        <div class="kpi-label">${vm.lastHistYear} Observed (${escapeHtml(vm.focusZoneName)})</div>
         <div class="kpi-value">${fmt(vm.lastObserved)}</div>
       </div>
       <div class="kpi-card">
@@ -150,8 +173,8 @@ export function createForecastPanel(controller: AppController): ForecastPanelHan
       </div>
       <div class="kpi-card">
         <div class="kpi-label">Est. 90% Forest Parity</div>
-        <div class="kpi-value">${vm.forecast.parity90}</div>
-        <div class="kpi-sub">100% Parity: ${vm.forecast.parity100}</div>
+        <div class="kpi-value">${escapeHtml(vm.forecast.parity90)}</div>
+        <div class="kpi-sub">100% Parity: ${escapeHtml(vm.forecast.parity100)}</div>
       </div>
     `;
 
@@ -173,18 +196,22 @@ export function createForecastPanel(controller: AppController): ForecastPanelHan
         const rateStr = `${row.annualRate >= 0 ? '+' : ''}${row.annualRate.toFixed(cfg.decimals)}${cfg.unit}/yr`;
         return `
           <tr class="${row.isCohort ? 'is-cohort-row' : ''}">
-            <td><strong>${row.zoneName}</strong></td>
+            <td><strong>${escapeHtml(row.zoneName)}</strong></td>
             <td>${fmt(row.lastObserved)}</td>
             <td><strong>${fmt(row.projectedHorizon)}</strong></td>
             <td>${rateStr}</td>
-            <td><strong>${row.parity90}</strong></td>
-            <td>${row.parity100}</td>
-            <td><span class="parity-badge ${row.status}">${row.statusLabel}</span></td>
+            <td><strong>${escapeHtml(row.parity90)}</strong></td>
+            <td>${escapeHtml(row.parity100)}</td>
+            <td><span class="parity-badge ${row.status}">${escapeHtml(row.statusLabel)}</span></td>
           </tr>
         `;
       })
       .join('');
   }
+
+  const renderIfVisible = (): void => {
+    if (!el.classList.contains('view-hidden')) render();
+  };
 
   indexEl.addEventListener('change', () => {
     controller.setIndex(indexEl.value as IndexName);
@@ -204,20 +231,28 @@ export function createForecastPanel(controller: AppController): ForecastPanelHan
     });
   });
 
-  // React to store changes using your store's watch() API
-  controller.store.watch((s) => s.index, render);
-  controller.store.watch((s) => s.seriesRows, render);
-  controller.store.watch((s) => s.years, render);
-  controller.store.watch((s) => s.zoneFeatures, render);
+  const unsubs = [
+    controller.store.watch((s) => s.index, renderIfVisible),
+    controller.store.watch((s) => s.seriesRows, renderIfVisible),
+    controller.store.watch((s) => s.chirpsRows, renderIfVisible),
+    controller.store.watch((s) => s.chirpsStatus, renderIfVisible),
+    controller.store.watch((s) => s.years, renderIfVisible),
+    controller.store.watch((s) => s.zoneFeatures, renderIfVisible),
+    controller.store.watch((s) => s.meta, renderIfVisible),
+  ];
 
-  const ro = new ResizeObserver(() => {
-    if (!el.classList.contains('view-hidden')) render();
-  });
-  ro.observe(chartHost);
+  const ro =
+    typeof ResizeObserver !== 'undefined'
+      ? new ResizeObserver(renderIfVisible)
+      : null;
+  ro?.observe(chartHost);
 
   return {
     el,
     render,
-    destroy: () => ro.disconnect(),
+    destroy: () => {
+      ro?.disconnect();
+      for (const unsub of unsubs) unsub();
+    },
   };
 }
