@@ -8,7 +8,12 @@
 
 import { clearChirpsCache, loadChirpsData } from '../services/chirps';
 import { loadGeoBundle, zoneInfoFromCollection, type GeoBundle } from '../services/geoData';
-import { IndexServiceError, type IndexName, type IndexService } from '../services/IndexService';
+import {
+  IndexServiceError,
+  type IndexName,
+  type IndexService,
+  type StatRow,
+} from '../services/IndexService';
 import { drawnZoneIds, isLowQuality } from './selectors';
 import { createStore, type Store } from './store';
 import {
@@ -344,6 +349,19 @@ export class AppController {
       return await this.service.getSurface(index, year);
     } catch {
       return null;
+    }
+  }
+
+  /**
+   * Fetch the full zonal series for any index without changing the active index.
+   * Used by ReportBuilder when generating multi-index reports.
+   */
+  async fetchSeries(index: IndexName): Promise<StatRow[]> {
+    try {
+      const { rows } = await this.service.getSeries(index);
+      return rows;
+    } catch {
+      return [];
     }
   }
 
