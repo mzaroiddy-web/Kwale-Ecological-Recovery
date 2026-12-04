@@ -13,10 +13,10 @@ export function recoveryRatio(
   zoneMean: number | null | undefined,
   referenceMeans: Array<number | null | undefined>,
 ): number | null {
-  if (zoneMean === null || zoneMean === undefined || Number.isNaN(zoneMean)) return null;
+  if (zoneMean === null || zoneMean === undefined || !Number.isFinite(zoneMean)) return null;
 
   const valid = referenceMeans.filter(
-    (v): v is number => v !== null && v !== undefined && !Number.isNaN(v),
+    (v): v is number => v !== null && v !== undefined && Number.isFinite(v),
   );
   if (valid.length === 0) return null;
 
