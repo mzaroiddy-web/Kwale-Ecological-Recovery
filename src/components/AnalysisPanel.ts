@@ -58,6 +58,11 @@ export function AnalysisPanel(controller: AppController): HTMLElement {
 
   const panels = [...body.children] as HTMLElement[];
 
+  const panel = el('section', { class: 'analysis-panel', 'aria-label': 'Analysis' }, [
+    tablist,
+    body,
+  ]);
+
   const sync = () => {
     const active = controller.state.tab;
     for (const [i, { id }] of TABS.entries()) {
@@ -66,8 +71,10 @@ export function AnalysisPanel(controller: AppController): HTMLElement {
       buttons[i].tabIndex = isActive ? 0 : -1;
       panels[i].hidden = !isActive;
     }
-    // Render only the visible tab: a hidden container measures zero width.
-    tabs[active].render();
+    // Render only when the panel itself is visible: a hidden container measures zero width.
+    if (!panel.classList.contains('view-hidden')) {
+      tabs[active].render();
+    }
   };
 
   for (const [i, button] of buttons.entries()) {
@@ -93,6 +100,9 @@ export function AnalysisPanel(controller: AppController): HTMLElement {
   controller.store.watch((s) => s.year, sync);
   controller.store.watch((s) => s.seriesRows, sync);
   controller.store.watch((s) => s.seriesStatus, sync);
+  controller.store.watch((s) => s.chirpsRows, sync);
+  controller.store.watch((s) => s.chirpsStatus, sync);
+  controller.store.watch((s) => s.meta, sync);
   controller.store.watch((s) => s.selectedZoneId, sync);
   controller.store.watch((s) => s.zoneFeatures, sync);
   controller.store.watch((s) => s.scenes, sync);
@@ -101,23 +111,26 @@ export function AnalysisPanel(controller: AppController): HTMLElement {
   controller.store.watch((s) => s.hiddenZoneIds, sync);
   controller.store.watch((s) => s.hoveredZoneId, sync);
 
-  const panel = el('section', { class: 'analysis-panel', 'aria-label': 'Analysis' }, [
-    tablist,
-    body,
-  ]);
-
   // Figures are measured from their container, so re-render on resize.
   let resizeTimer: number | undefined;
   window.addEventListener('resize', () => {
     window.clearTimeout(resizeTimer);
-    resizeTimer = window.setTimeout(() => tabs[controller.state.tab].render(), 150);
+    resizeTimer = window.setTimeout(() => {
+      if (!panel.classList.contains('view-hidden')) {
+        tabs[controller.state.tab].render();
+      }
+    }, 150);
   });
 
   sync();
 
   // Before the panel is attached, its container measures zero, so the figures
   // would be drawn at the fallback width. Redraw once the layout exists.
-  requestAnimationFrame(() => tabs[controller.state.tab].render());
+  requestAnimationFrame(() => {
+    if (!panel.classList.contains('view-hidden')) {
+      tabs[controller.state.tab].render();
+    }
+  });
 
   return panel;
 }
