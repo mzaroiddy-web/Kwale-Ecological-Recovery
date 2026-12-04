@@ -1,3 +1,5 @@
+import type { IndexName } from './IndexService';
+
 export interface ForecastPoint {
   year: number;
   value: number;
@@ -10,6 +12,84 @@ export interface ForecastResult {
   annualRate: number;
   parity90: string;
   parity100: string;
+}
+
+export interface ForecastParamConfig {
+  unit: string;
+  decimals: number;
+  lowerIsBetter: boolean;
+  minVal: number;
+  maxVal: number;
+  minSlope: number;
+  maxSlope: number;
+  minSigma: number;
+  maxSigma: number;
+  defaultSigma: number;
+  dampingScale: number;
+  defaultBenchmark: number;
+}
+
+export const FORECAST_PARAM_CONFIG: Record<IndexName, ForecastParamConfig> = {
+  NDVI: {
+    unit: '',
+    decimals: 3,
+    lowerIsBetter: false,
+    minVal: 0.05,
+    maxVal: 0.95,
+    minSlope: -0.025,
+    maxSlope: 0.055,
+    minSigma: 0.028,
+    maxSigma: 0.09,
+    defaultSigma: 0.04,
+    dampingScale: 0.35,
+    defaultBenchmark: 0.833,
+  },
+  SAVI: {
+    unit: '',
+    decimals: 3,
+    lowerIsBetter: false,
+    minVal: 0.05,
+    maxVal: 0.9,
+    minSlope: -0.025,
+    maxSlope: 0.055,
+    minSigma: 0.028,
+    maxSigma: 0.09,
+    defaultSigma: 0.04,
+    dampingScale: 0.35,
+    defaultBenchmark: 0.539,
+  },
+  LST: {
+    unit: ' °C',
+    decimals: 2,
+    lowerIsBetter: true,
+    minVal: 24.0,
+    maxVal: 44.0,
+    minSlope: -0.75,
+    maxSlope: 0.35,
+    minSigma: 0.85,
+    maxSigma: 2.4,
+    defaultSigma: 1.2,
+    dampingScale: 6.0,
+    defaultBenchmark: 31.49,
+  },
+  CHIRPS: {
+    unit: '%',
+    decimals: 1,
+    lowerIsBetter: false,
+    minVal: -40,
+    maxVal: 45,
+    minSlope: -2.5,
+    maxSlope: 2.5,
+    minSigma: 4.0,
+    maxSigma: 14.0,
+    defaultSigma: 7.5,
+    dampingScale: 20.0,
+    defaultBenchmark: 0.0,
+  },
+};
+
+export function getParamConfig(index: IndexName): ForecastParamConfig {
+  return FORECAST_PARAM_CONFIG[index] ?? FORECAST_PARAM_CONFIG.NDVI;
 }
 
 export function describeChirpsScenario(pct: number): string {
@@ -44,11 +124,14 @@ export function projectZoneSeries(
   histYears: number[],
   histVals: (number | null)[],
   benchmark: number,
-  isLst: boolean,
+  index: IndexName,
   horizonYear: number,
   chirpsDeltaPct: number,
   chirpsBeta: number,
 ): ForecastResult {
+  const cfg = getParamConfig(index);
+  const isChirps = index === 'CHIRPS';
+
   const validPts: [number, number][] = [];
   histYears.forEach((yr, i) => {
     const v = histVals[i];
@@ -64,57 +147,70 @@ export function projectZoneSeries(
   const fullFit = fitLinearSlope(validPts);
 
   let baseSlope = 0.65 * recentFit.slope + 0.35 * fullFit.slope;
-  baseSlope = isLst
-    ? Math.max(-0.75, Math.min(0.35, baseSlope))
-    : Math.max(-0.025, Math.min(0.055, baseSlope));
+  baseSlope = Math.max(cfg.minSlope, Math.min(cfg.maxSlope, baseSlope));
 
-  const climateShift = chirpsDeltaPct * chirpsBeta;
+  const climateShift = isChirps ? chirpsDeltaPct * 0.25 : chirpsDeltaPct * chirpsBeta;
   const sigma = Math.max(
-    isLst ? 0.85 : 0.028,
-    Math.min(isLst ? 2.4 : 0.09, recentFit.rmse || (isLst ? 1.2 : 0.04)),
+    cfg.minSigma,
+    Math.min(cfg.maxSigma, recentFit.rmse || cfg.defaultSigma),
   );
 
-  const ceiling = isLst ? Math.max(24, benchmark - 0.5) : Math.min(0.92, benchmark * 1.03);
-  const decimals = isLst ? 2 : 3;
-  const points: ForecastPoint[] = [];
+  const ceiling = cfg.lowerIsBetter
+    ? Math.max(cfg.minVal, benchmark - 0.5)
+    : isChirps
+      ? Math.max(cfg.minVal, Math.min(cfg.maxVal, chirpsDeltaPct))
+      : Math.min(cfg.maxVal, benchmark * 1.03);
 
+  const points: ForecastPoint[] = [];
   let curr = lastVal;
+
   for (let yr = lastYr + 1; yr <= horizonYear; yr++) {
     const step = yr - lastYr;
-    const gap = isLst ? curr - ceiling : ceiling - curr;
-    const damping = gap > 0 ? Math.min(1, gap / (isLst ? 6.0 : 0.35)) : 0.15;
+    const gap = cfg.lowerIsBetter ? curr - ceiling : ceiling - curr;
+    const damping = gap > 0 ? Math.min(1, gap / cfg.dampingScale) : 0.15;
 
-    const stepDelta =
-      baseSlope * (0.45 + 0.55 * damping) +
-      (step === 1 ? climateShift * 0.6 : climateShift * 0.08);
-    curr = isLst
-      ? Math.max(24.0, Math.min(44.0, curr + stepDelta))
-      : Math.max(0.05, Math.min(0.92, curr + stepDelta));
+    const stepDelta = isChirps
+      ? (ceiling - curr) * 0.35
+      : baseSlope * (0.45 + 0.55 * damping) +
+        (step === 1 ? climateShift * 0.6 : climateShift * 0.08);
+
+    curr = Math.max(cfg.minVal, Math.min(cfg.maxVal, curr + stepDelta));
 
     const ciHalf = 1.96 * sigma * Math.sqrt(step * 0.45);
     points.push({
       year: yr,
-      value: Number(curr.toFixed(decimals)),
-      lowerCI: Number(Math.max(isLst ? 22 : 0, curr - ciHalf).toFixed(decimals)),
-      upperCI: Number(Math.min(isLst ? 46 : 1, curr + ciHalf).toFixed(decimals)),
+      value: Number(curr.toFixed(cfg.decimals)),
+      lowerCI: Number(Math.max(cfg.minVal - 2, curr - ciHalf).toFixed(cfg.decimals)),
+      upperCI: Number(Math.min(cfg.maxVal + 2, curr + ciHalf).toFixed(cfg.decimals)),
     });
   }
 
-  const target90 = isLst ? benchmark + 1.5 : benchmark * 0.9;
-  const target100 = isLst ? benchmark + 0.3 : benchmark * 0.98;
+  if (isChirps) {
+    return {
+      points,
+      annualRate: baseSlope,
+      parity90: 'N/A (Climate)',
+      parity100: 'N/A (Climate)',
+    };
+  }
+
+  const target90 = cfg.lowerIsBetter ? benchmark + 1.5 : benchmark * 0.9;
+  const target100 = cfg.lowerIsBetter ? benchmark + 0.3 : benchmark * 0.98;
 
   const checkParity = (target: number): string => {
-    if (isLst ? lastVal <= target : lastVal >= target) return `Achieved (${lastYr})`;
+    if (cfg.lowerIsBetter ? lastVal <= target : lastVal >= target) {
+      return `Achieved (${lastYr})`;
+    }
     let simVal = lastVal;
     for (let yr = lastYr + 1; yr <= 2050; yr++) {
       const step = yr - lastYr;
-      const gap = isLst ? simVal - ceiling : ceiling - simVal;
-      const damping = gap > 0 ? Math.min(1, gap / (isLst ? 6.0 : 0.35)) : 0.15;
+      const gap = cfg.lowerIsBetter ? simVal - ceiling : ceiling - simVal;
+      const damping = gap > 0 ? Math.min(1, gap / cfg.dampingScale) : 0.15;
       const stepDelta =
         baseSlope * (0.45 + 0.55 * damping) +
         (step === 1 ? climateShift * 0.6 : climateShift * 0.08);
       simVal += stepDelta;
-      if (isLst ? simVal <= target : simVal >= target) return String(yr);
+      if (cfg.lowerIsBetter ? simVal <= target : simVal >= target) return String(yr);
     }
     return '> 2050';
   };
