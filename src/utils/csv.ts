@@ -51,8 +51,8 @@ export function toCSV(rows: CsvRow[], options: CsvOptions = {}): string {
 
 /** Trigger a browser download of a CSV string. */
 export function downloadCSV(filename: string, csv: string): void {
-  // A BOM keeps Excel from mangling non-ASCII characters.
-  const blob = new Blob([`﻿${csv}`], { type: 'text/csv;charset=utf-8' });
+  // Explicit UTF-8 BOM keeps Excel from mangling non-ASCII characters.
+  const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = url;
@@ -60,5 +60,5 @@ export function downloadCSV(filename: string, csv: string): void {
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
