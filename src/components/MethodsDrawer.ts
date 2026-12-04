@@ -2,11 +2,11 @@
  * Methods drawer: the study's method statement, kept beside the figures so a
  * reader can check how a number was produced.
  *
- * Content comes from /api/meta and /api/scenes, not from hard-coded text, so
+ * Content comes from meta.json and scenes.json rather than hard-coded text, so
  * the drawer always describes what the engine actually did.
  */
 
-import { LAYER_SOURCES, MONTH_ABBR, seasonWindowLabel } from '../config/app';
+import { LAYER_SOURCES, LOW_QUALITY_THRESHOLD, MONTH_ABBR, seasonWindowLabel } from '../config/app';
 import { INDEX_DOMAIN, INDEX_FORMULA } from '../config/palette';
 import type { AppController } from '../state/controller';
 import { formatIndex, formatPercent } from '../utils/format';
@@ -49,14 +49,17 @@ export function MethodsDrawer(controller: AppController): HTMLElement[] {
   const render = () => {
     const state = controller.state;
     const meta = state.meta;
+    const pct = Math.round((meta?.lowQualityThreshold ?? LOW_QUALITY_THRESHOLD) * 100);
+    const [b0, b1] = state.chirpsBaselineYears;
 
     const sections: Node[] = [];
 
     sections.push(
       section('Data source', [
         definitions([
-          ['Sensors', meta ? meta.collection.join(', ') : 'awaiting /api/meta'],
-          ['Resolution', 'Landsat 30 m, surface reflectance'],
+          ['Optical & thermal', meta ? meta.collection.join(', ') : 'awaiting meta.json'],
+          ['Rainfall', meta?.chirps?.collection ?? 'UCSB-CHG/CHIRPS/DAILY'],
+          ['Resolution', 'Landsat 30 m (surface reflectance & LST); CHIRPS ~5.5 km'],
           ['Processing', 'Google Earth Engine, server-side; this front end only reads results'],
           ['Provenance', state.isSample ? 'SAMPLE DATA — synthetic values from the mock service' : state.sourceLabel],
         ]),
@@ -69,7 +72,7 @@ export function MethodsDrawer(controller: AppController): HTMLElement[] {
           text: meta
             ? `${MONTH_ABBR[meta.season.startMonth - 1]}–${MONTH_ABBR[meta.season.endMonth - 1]} of each year, ` +
               `${state.years[0]}–${state.years[state.years.length - 1]}. ` +
-              'The dry-season window limits phenological variation between years, so a change in the index is more likely to reflect a change in cover than in rainfall timing.'
+              'The dry-season window limits phenological variation between years, so a change in NDVI, SAVI, or LST is more likely to reflect a change in cover than in rainfall timing.'
             : `${seasonWindowLabel()} of each year, ${state.years[0]}–${state.years[state.years.length - 1]}.`,
         }),
       ]),
@@ -77,7 +80,7 @@ export function MethodsDrawer(controller: AppController): HTMLElement[] {
 
     sections.push(
       section('Cloud rule', [
-        el('p', { text: meta?.cloudRule ?? 'awaiting /api/meta' }),
+        el('p', { text: meta?.cloudRule ?? 'awaiting meta.json' }),
       ]),
     );
 
@@ -93,33 +96,20 @@ export function MethodsDrawer(controller: AppController): HTMLElement[] {
     );
 
     sections.push(
-      section('Indices', [
+      section('Parameters & formulas', [
         el('div', { class: 'formula', text: INDEX_FORMULA.NDVI }),
         el('div', { class: 'formula', text: INDEX_FORMULA.SAVI }),
+        el('div', { class: 'formula', text: INDEX_FORMULA.LST }),
+        el('div', { class: 'formula', text: INDEX_FORMULA.CHIRPS }),
         el('p', {
           class: 'hint',
           text:
-            'SAVI uses a soil-adjustment factor L = 0.5, appropriate where rehabilitated dunes still ' +
-            'show bare sand between plants. Display domains are clamped: NDVI ' +
-            `${formatIndex(INDEX_DOMAIN.NDVI[0])} to ${formatIndex(INDEX_DOMAIN.NDVI[1])}, SAVI ` +
-            `${formatIndex(INDEX_DOMAIN.SAVI[0])} to ${formatIndex(INDEX_DOMAIN.SAVI[1])}.`,
-        }),
-      ]),
-    );
-
-    sections.push(
-      section('Recovery ratio', [
-        el('div', {
-          class: 'formula',
-          text: 'recovery ratio = mined zone mean ÷ mean of reference forest means, same year',
-        }),
-        el('p', {
-          class: 'hint',
-          text:
-            'A ratio of 1.0 means the mined zone has reached the reference-forest level that year. ' +
-            'Taking the ratio within a year removes the shared inter-annual signal (rainfall, sensor ' +
-            'differences), so it isolates the difference between rehabilitated and natural cover. ' +
-            'The ratio is undefined when no reference forest has valid data that year.',
+            'SAVI uses soil-adjustment factor L = 0.5 for partially bare dunes. LST converts Landsat ' +
+            'Collection 2 Level-2 thermal bands (ST_B6 / ST_B10) to °C. CHIRPS measures annual study-area ' +
+            `rainfall anomalies against the ${b0}–${b1} WMO climatology. Map display domains are clamped: ` +
+            `NDVI ${formatIndex(INDEX_DOMAIN.NDVI[0])} to ${formatIndex(INDEX_DOMAIN.NDVI[1])}, ` +
+            `SAVI ${formatIndex(INDEX_DOMAIN.SAVI[0])} to ${formatIndex(INDEX_DOMAIN.SAVI[1])}, ` +
+            `LST ${formatIndex(INDEX_DOMAIN.LST[0], 'LST')} to ${formatIndex(INDEX_DOMAIN.LST[1], 'LST')}.`,
         }),
       ]),
     );
@@ -136,8 +126,15 @@ export function MethodsDrawer(controller: AppController): HTMLElement[] {
         }),
         el('p', {
           class: 'hint',
+          text:
+            'A forest ratio of 1.0 means the mined zone matches the reference forests that year ' +
+            '(removing shared inter-annual rainfall and sensor variation). For LST, disturbed bare sand ' +
+            'sits above 1.0 and cools toward 1.0 as canopy returns.',
+        }),
+        el('p', {
+          class: 'hint',
           text: meta?.baseline
-            ? `The pre-mining window is ${meta.baseline.years[0]}–${meta.baseline.years[1]}, ` +
+            ? `The pre-mining baseline window is ${meta.baseline.years[0]}–${meta.baseline.years[1]}, ` +
               'averaged over good-quality years only. ' + meta.baseline.note
             : 'The engine has not published baseline means yet.',
         }),
@@ -178,7 +175,7 @@ export function MethodsDrawer(controller: AppController): HTMLElement[] {
         el('p', {
           class: 'hint',
           text:
-            'A zone-year is flagged "low data quality" when fewer than 70 % of its pixels are valid ' +
+            `A zone-year is flagged "low data quality" when fewer than ${pct} % of its pixels are valid ` +
             'after masking. Flagged values are shown, ringed in the figures and marked in the table, ' +
             'never silently dropped.',
         }),
@@ -230,6 +227,10 @@ export function MethodsDrawer(controller: AppController): HTMLElement[] {
     replace(content, sections);
   };
 
+  const renderIfOpen = () => {
+    if (controller.state.methodsOpen) render();
+  };
+
   controller.store.watch(
     (s) => s.methodsOpen,
     (open) => {
@@ -242,9 +243,9 @@ export function MethodsDrawer(controller: AppController): HTMLElement[] {
     },
   );
 
-  controller.store.watch((s) => s.meta, render);
-  controller.store.watch((s) => s.scenes, render);
-  controller.store.watch((s) => s.scenesStatus, render);
+  controller.store.watch((s) => s.meta, renderIfOpen);
+  controller.store.watch((s) => s.scenes, renderIfOpen);
+  controller.store.watch((s) => s.scenesStatus, renderIfOpen);
 
   return [backdrop, drawer];
 }
@@ -261,7 +262,7 @@ function definitions(pairs: Array<[string, string]>): HTMLElement {
   return list;
 }
 
-/** Per-year scene ids and dates, exactly as the API reported them. */
+/** Per-year scene ids and dates, exactly as reported by the engine. */
 function sceneList(controller: AppController): HTMLElement {
   const state = controller.state;
   const host = el('div', { class: 'scene-years' });
