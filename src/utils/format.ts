@@ -2,16 +2,18 @@
  * Number formatting. One place, so every figure, table and card agrees.
  *
  * House rules:
- *  - index values to 3 decimals;
+ *  - NDVI/SAVI to 3 decimals; LST to 2 decimals with "°C"; CHIRPS to 1 decimal with "%";
  *  - areas to 1 decimal, with "ha";
  *  - percentages to 1 decimal, with "%";
  *  - a missing value is an em dash, never 0.
  */
 
+import type { IndexName } from '../services/IndexService';
+
 export const MISSING = '—';
 
 function isMissing(value: number | null | undefined): boolean {
-  return value === null || value === undefined || Number.isNaN(value);
+  return value === null || value === undefined || !Number.isFinite(value);
 }
 
 /** Fixed-decimal formatter that never prints "-0.000". */
@@ -20,19 +22,29 @@ function fixed(value: number, decimals: number): string {
   return out === `-${(0).toFixed(decimals)}` ? (0).toFixed(decimals) : out;
 }
 
-/** Index value, 3 decimals: 0.412 */
-export function formatIndex(value: number | null | undefined): string {
-  return isMissing(value) ? MISSING : fixed(value as number, 3);
+function indexSpec(index?: IndexName): { decimals: number; unit: string; slopeDecimals: number } {
+  if (index === 'LST') return { decimals: 2, unit: ' °C', slopeDecimals: 2 };
+  if (index === 'CHIRPS') return { decimals: 1, unit: ' %', slopeDecimals: 2 };
+  return { decimals: 3, unit: '', slopeDecimals: 4 };
 }
 
-/** Index value with its standard deviation: 0.412 ± 0.087 */
+/** Index value: 0.412 (NDVI/SAVI), 31.49 °C (LST), or -12.3 % (CHIRPS). */
+export function formatIndex(value: number | null | undefined, index?: IndexName): string {
+  if (isMissing(value)) return MISSING;
+  const { decimals, unit } = indexSpec(index);
+  return `${fixed(value as number, decimals)}${unit}`;
+}
+
+/** Index value with its standard deviation: 0.412 ± 0.087 or 31.49 ± 1.24 °C. */
 export function formatMeanSd(
   mean: number | null | undefined,
   sd: number | null | undefined,
+  index?: IndexName,
 ): string {
   if (isMissing(mean)) return MISSING;
-  if (isMissing(sd)) return formatIndex(mean);
-  return `${formatIndex(mean)} ± ${formatIndex(sd)}`;
+  if (isMissing(sd)) return formatIndex(mean, index);
+  const { decimals, unit } = indexSpec(index);
+  return `${fixed(mean as number, decimals)} ± ${fixed(sd as number, decimals)}${unit}`;
 }
 
 /** Area with unit, 1 decimal: 171.9 ha */
@@ -64,12 +76,13 @@ export function formatRatio(value: number | null | undefined): string {
   return isMissing(value) ? MISSING : fixed(value as number, 2);
 }
 
-/** Sen's slope, 4 decimals with its unit: +0.0123 yr⁻¹ */
-export function formatSlope(value: number | null | undefined): string {
+/** Sen's slope with its unit: +0.0123 yr⁻¹ (or -0.18 °C yr⁻¹ for LST). */
+export function formatSlope(value: number | null | undefined, index?: IndexName): string {
   if (isMissing(value)) return MISSING;
-  const v = value as number;
-  const sign = v > 0 ? '+' : '';
-  return `${sign}${fixed(v, 4)} yr⁻¹`;
+  const { slopeDecimals, unit } = indexSpec(index);
+  const formatted = fixed(value as number, slopeDecimals);
+  const sign = Number(formatted) > 0 ? '+' : '';
+  return `${sign}${formatted}${unit} yr⁻¹`;
 }
 
 /** Whole count with thousands separators: 1 684 */
@@ -77,7 +90,7 @@ export function formatCount(value: number | null | undefined): string {
   if (isMissing(value)) return MISSING;
   return Math.round(value as number)
     .toString()
-    .replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+    .replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
 }
 
 /** Year, or an em dash when there is none. */
