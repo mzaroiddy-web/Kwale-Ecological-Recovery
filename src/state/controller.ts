@@ -6,6 +6,7 @@
  * so that a slow Earth Engine reply cannot overwrite a newer selection.
  */
 
+import { clearChirpsCache, loadChirpsData } from '../services/chirps';
 import { loadGeoBundle, zoneInfoFromCollection, type GeoBundle } from '../services/geoData';
 import { IndexServiceError, type IndexName, type IndexService } from '../services/IndexService';
 import { drawnZoneIds, isLowQuality } from './selectors';
@@ -15,6 +16,7 @@ import {
   idleTile,
   initialAppState,
   type AppState,
+  type AppView,
   type BasemapId,
   type TabId,
 } from './appState';
@@ -36,12 +38,15 @@ export class AppController {
   private statsToken = 0;
   private compareStatsToken = 0;
   private seriesToken = 0;
+  private chirpsToken = 0;
   private tileToken = 0;
   private compareTileToken = 0;
   private surfaceToken = 0;
   private compareSurfaceToken = 0;
   /** Set once the user picks a year, so meta cannot move it under them. */
   private yearTouched = false;
+  /** Ensure the auto-selected initial good-quality year runs at most once. */
+  private defaultYearApplied = false;
 
   constructor(service: IndexService) {
     this.service = service;
@@ -65,6 +70,7 @@ export class AppController {
     await Promise.all([
       this.loadSeries(),
       this.loadStats(),
+      this.loadChirps(),
       this.loadTiles(),
       this.loadSurface(),
       this.loadScenes(this.state.year),
@@ -136,21 +142,25 @@ export class AppController {
    *
    * The latest season can be thin, and landing on a year the UI immediately
    * flags as low quality makes a poor first impression of good data. Only
-   * applies before the user has chosen a year themselves.
+   * applies once on initial load before the user chooses a year.
    */
   private applyDefaultYear(): void {
-    if (this.yearTouched) return;
+    if (this.yearTouched || this.defaultYearApplied) return;
     const state = this.state;
     const ids = new Set(drawnZoneIds(state));
-    if (ids.size === 0) return;
+    if (ids.size === 0 || state.seriesRows.length === 0) return;
+
+    this.defaultYearApplied = true;
+    const threshold = state.meta?.lowQualityThreshold;
 
     for (const year of [...state.years].sort((a, b) => b - a)) {
       const rows = state.seriesRows.filter((r) => r.year === year && ids.has(r.zoneId));
       if (rows.length === 0) continue;
-      if (rows.some((row) => isLowQuality(row))) continue;
+      if (rows.some((row) => isLowQuality(row, threshold))) continue;
       if (year !== state.year) {
         this.patch({ year });
         void this.loadStats();
+        void this.loadTiles();
         void this.loadSurface();
         void this.loadScenes(year);
       }
@@ -209,6 +219,33 @@ export class AppController {
     } catch (err) {
       if (token !== this.seriesToken) return;
       this.patch({ seriesRows: [], seriesStatus: 'error', seriesError: messageFor(err) });
+    }
+  }
+
+  /** Annual CHIRPS v2.0 rainfall & anomaly series (non-blocking if absent). */
+  async loadChirps(): Promise<void> {
+    const token = ++this.chirpsToken;
+    const file = this.state.meta?.chirps?.file;
+    this.patch({ chirpsStatus: 'loading', chirpsError: null });
+    try {
+      const data = await loadChirpsData(file);
+      if (token !== this.chirpsToken) return;
+      const baseline: [number, number] =
+        Array.isArray(data.baselineYears) && data.baselineYears.length >= 2
+          ? [data.baselineYears[0], data.baselineYears[1]]
+          : this.state.chirpsBaselineYears;
+      this.patch({
+        chirpsRows: Array.isArray(data.rows) ? data.rows : [],
+        chirpsBaselineYears: baseline,
+        chirpsStatus: 'ready',
+      });
+    } catch (err) {
+      if (token !== this.chirpsToken) return;
+      this.patch({
+        chirpsRows: [],
+        chirpsStatus: 'error',
+        chirpsError: messageFor(err),
+      });
     }
   }
 
@@ -350,13 +387,19 @@ export class AppController {
 
   /** Re-run everything after an error banner retry. */
   async retryAll(): Promise<void> {
+    if ('clearCache' in this.service && typeof this.service.clearCache === 'function') {
+      (this.service as { clearCache: () => void }).clearCache();
+    }
+    clearChirpsCache();
     if (!this.geo || this.state.geoStatus === 'error') await this.loadGeo();
     if (this.state.metaStatus !== 'ready') await this.loadMeta();
     await Promise.all([
       this.loadSeries(),
       this.loadStats(),
+      this.loadChirps(),
       this.loadTiles(),
       this.loadSurface(),
+      this.loadScenes(this.state.year),
       this.loadCompareStats(),
       this.loadCompareTiles(),
       this.loadCompareSurface(),
@@ -365,11 +408,19 @@ export class AppController {
 
   // ---- actions ---------------------------------------------------------
 
+  setActiveView(activeView: AppView): void {
+    if (this.state.activeView === activeView) return;
+    this.patch({ activeView });
+  }
+
   setIndex(index: IndexName): void {
     if (this.state.index === index) return;
     this.patch({ index });
     void this.loadSeries();
     void this.loadStats();
+    if (index === 'CHIRPS' && this.state.chirpsStatus !== 'ready') {
+      void this.loadChirps();
+    }
     void this.loadTiles();
     void this.loadSurface();
     void this.loadCompareStats();
