@@ -1,0 +1,51 @@
+/**
+ * Displays the active year's CHIRPS rainfall total, anomaly (%), and regime
+ * so vegetation (NDVI/SAVI) and thermal (LST) shifts can be read in climate context.
+ */
+
+import type { AppController } from '../state/controller';
+import { el } from '../ui/dom';
+
+export function ChirpsContextCard(controller: AppController): HTMLElement {
+  const valueEl = el('div', { class: 'chirps-context__value' }, ['—']);
+  const metaEl = el('div', { class: 'chirps-context__meta' }, ['Loading 1991–2020 baseline...']);
+
+  const card = el(
+    'section',
+    { class: 'control-section chirps-context', 'aria-label': 'CHIRPS rainfall context' },
+    [
+      el('div', { class: 'control-section__label' }, ['CHIRPS Rainfall Context']),
+      valueEl,
+      metaEl,
+    ],
+  );
+
+  function render(): void {
+    const { year, chirpsRows, chirpsBaselineYears, chirpsStatus } = controller.state;
+
+    if (chirpsStatus === 'loading' || chirpsStatus === 'idle') {
+      valueEl.textContent = '—';
+      metaEl.textContent = 'Loading rainfall anomalies...';
+      card.dataset.regime = 'neutral';
+      return;
+    }
+
+    const row = chirpsRows.find((r) => r.year === year);
+    if (!row) {
+      valueEl.textContent = `${year}: N/A`;
+      metaEl.textContent = 'No CHIRPS record for this year';
+      card.dataset.regime = 'neutral';
+      return;
+    }
+
+    const sign = row.anomalyPct >= 0 ? '+' : '';
+    valueEl.textContent = `${row.rainfallMm.toFixed(0)} mm (${sign}${row.anomalyPct.toFixed(1)}%)`;
+    metaEl.textContent = `${row.regime} · vs. ${chirpsBaselineYears[0]}–${chirpsBaselineYears[1]} (${row.climMm.toFixed(0)} mm)`;
+    card.dataset.regime = row.anomalyPct >= 5 ? 'wet' : row.anomalyPct <= -5 ? 'dry' : 'neutral';
+  }
+
+  controller.store.subscribe(render);
+  render();
+
+  return card;
+}
