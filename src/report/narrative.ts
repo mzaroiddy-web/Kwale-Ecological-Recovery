@@ -8,7 +8,7 @@
  */
 
 import type { IndexName } from '../services/IndexService';
-import { formatIndex, formatRatio } from '../utils/format';
+import { formatMeanSd, formatRatio } from '../utils/format';
 import { formatPValue } from './stats';
 import type { StatusRow } from './snapshot';
 
@@ -26,10 +26,7 @@ export function zoneStatusSentence(
     return `In ${statusYear}, ${row.zoneName} had no valid ${index} data, so its status cannot be assessed.`;
   }
 
-  const value =
-    row.sd === null
-      ? `a mean ${index} of ${formatIndex(row.mean)}`
-      : `a mean ${index} of ${formatIndex(row.mean)} ± ${formatIndex(row.sd)}`;
+  const value = `a mean ${index} of ${formatMeanSd(row.mean, row.sd, index)}`;
 
   if (row.zoneType === 'reference') {
     return `In ${statusYear}, the reference forest ${row.zoneName} had ${value}.`;
@@ -63,8 +60,22 @@ export function zoneStatusSentence(
 export function zoneTrendSentence(row: StatusRow, index: IndexName): string | null {
   if (row.slope === null || row.rehabYear === null) return null;
 
-  const direction = row.slope > 0 ? 'rising' : row.slope < 0 ? 'falling' : 'flat';
-  const rate = `${row.slope > 0 ? '+' : ''}${row.slope.toFixed(4)} ${index} per year`;
+  const isLst = index === 'LST';
+  const direction = isLst
+    ? row.slope < 0
+      ? 'cooling'
+      : row.slope > 0
+        ? 'warming'
+        : 'flat'
+    : row.slope > 0
+      ? 'rising'
+      : row.slope < 0
+        ? 'falling'
+        : 'flat';
+
+  const decimals = isLst ? 2 : 4;
+  const unit = isLst ? '°C' : index;
+  const rate = `${row.slope > 0 ? '+' : ''}${row.slope.toFixed(decimals)} ${unit} per year`;
 
   if (!row.trend) {
     return (
