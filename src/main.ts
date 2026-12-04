@@ -17,7 +17,7 @@ import { createForecastPanel } from './components/forecastPanel';
 import { Header, OPEN_FORECAST_EVENT } from './components/Header';
 import { MapRegion } from './components/MapRegion';
 import { MethodsDrawer } from './components/MethodsDrawer';
-import { createOnboarding } from './components/Onboarding';
+import { createOnboarding, LAYOUT_CHANGE_EVENT } from './components/Onboarding';
 import { createReportBuilder } from './components/ReportBuilder';
 import { createIndexService } from './services';
 import { AppController } from './state/controller';
@@ -46,12 +46,20 @@ function mount(): void {
   );
 
   let forecastOpen = false;
+
+  const syncBodyParam = (): void => {
+    document.body.dataset.param = forecastOpen
+      ? 'forecast'
+      : controller.state.index.toLowerCase();
+  };
+
   const setForecastOpen = (open: boolean): void => {
     forecastOpen = open;
     rail.classList.toggle('view-hidden', open);
     mapRegion.classList.toggle('view-hidden', open);
     analysisPanel.classList.toggle('view-hidden', open);
     forecastPanel.el.classList.toggle('view-hidden', !open);
+    syncBodyParam();
 
     const btn = header.querySelector<HTMLButtonElement>('[data-tour="forecast"]');
     if (btn) btn.setAttribute('aria-pressed', String(open));
@@ -59,9 +67,15 @@ function mount(): void {
     if (open) {
       forecastPanel.render();
     } else {
-      requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+      requestAnimationFrame(() => {
+        window.dispatchEvent(new CustomEvent(LAYOUT_CHANGE_EVENT));
+        window.dispatchEvent(new Event('resize'));
+      });
     }
   };
+
+  controller.store.watch((s) => s.index, syncBodyParam);
+  syncBodyParam();
 
   window.addEventListener(OPEN_FORECAST_EVENT, () => {
     setForecastOpen(!forecastOpen);
