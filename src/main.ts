@@ -2,7 +2,7 @@
  * Application entry point: build the shell, wire it to one controller, load.
  */
 
-import 'leaflet/dist/leaflet.css';
+import 'maplibre-gl/dist/maplibre-gl.css';
 import './styles/tokens.css';
 import './styles/base.css';
 import './styles/layout.css';
