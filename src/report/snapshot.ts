@@ -4,9 +4,7 @@
  *
  * The central rule is the cut: **no value computed here may depend on data
  * after the status year.** Every row, trend and figure series is derived from
- * `rowsUpTo`, which is filtered once, at the top. A later year must not change
- * a status report for an earlier one, and the unit tests assert exactly that
- * with a fixture whose later years would otherwise move the numbers.
+ * `rowsUpTo`, which is filtered once, at the top.
  *
  * Pure functions over plain data: no DOM, no store, no service.
  */
@@ -102,11 +100,11 @@ export interface SnapshotInput {
   scenesByYear?: Record<number, number>;
 }
 
-function isGood(row: StatRow): boolean {
+function isGood(row: StatRow, threshold: number): boolean {
   return (
     row.mean !== null &&
     row.totalPixels > 0 &&
-    row.validPixels >= LOW_QUALITY_THRESHOLD * row.totalPixels
+    row.validPixels >= threshold * row.totalPixels
   );
 }
 
@@ -115,9 +113,13 @@ function validFractionOf(row: StatRow): number | null {
 }
 
 /** Good-quality (year, mean) pairs for one zone, ascending. */
-function goodSeries(rows: StatRow[], zoneId: string): Array<[number, number]> {
+function goodSeries(
+  rows: StatRow[],
+  zoneId: string,
+  threshold: number,
+): Array<[number, number]> {
   return rows
-    .filter((r) => r.zoneId === zoneId && isGood(r))
+    .filter((r) => r.zoneId === zoneId && isGood(r, threshold))
     .map((r) => [r.year, r.mean as number] as [number, number])
     .sort((a, b) => a[0] - b[0]);
 }
@@ -145,6 +147,7 @@ function phaseLabelFor(phase: Phase, rehabYearNumber: number | null): string {
  */
 export function buildStatusSnapshot(input: SnapshotInput): StatusSnapshot {
   const { index, statusYear, zones, meta } = input;
+  const threshold = meta?.lowQualityThreshold ?? LOW_QUALITY_THRESHOLD;
 
   // ---- the cut -----------------------------------------------------------
   const rowsUpTo = input.rows
@@ -173,13 +176,15 @@ export function buildStatusSnapshot(input: SnapshotInput): StatusSnapshot {
       ? referenceMeans.reduce((sum, v) => sum + v, 0) / referenceMeans.length
       : null;
 
+  const supportsVegClasses = index === 'NDVI' || index === 'SAVI';
+
   const statusRows: StatusRow[] = zones.map((zone) => {
     const row = rowsUpTo.find((r) => r.zoneId === zone.id && r.year === statusYear) ?? null;
-    const series = goodSeries(rowsUpTo, zone.id);
+    const series = goodSeries(rowsUpTo, zone.id, threshold);
 
     const mean = row?.mean ?? null;
     const fraction = row ? validFractionOf(row) : null;
-    const lowQuality = fraction !== null && fraction < LOW_QUALITY_THRESHOLD;
+    const lowQuality = fraction !== null && fraction < threshold;
 
     // Rehabilitation year, but only if the engine detected it at or before the
     // status year: a later detection was not knowable in the status year.
@@ -264,7 +269,8 @@ export function buildStatusSnapshot(input: SnapshotInput): StatusSnapshot {
       trend,
       trendYears: trendSeries.length,
 
-      recoveryClass: zone.type === 'mined' ? recoveryClassFor(baselineRatio) : null,
+      recoveryClass:
+        zone.type === 'mined' && supportsVegClasses ? recoveryClassFor(baselineRatio) : null,
     };
   });
 
@@ -274,7 +280,7 @@ export function buildStatusSnapshot(input: SnapshotInput): StatusSnapshot {
     statusYearRows.length > 0 &&
     statusYearRows.some((r) => {
       const f = validFractionOf(r);
-      return f !== null && f < LOW_QUALITY_THRESHOLD;
+      return f !== null && f < threshold;
     });
 
   return {
@@ -287,7 +293,7 @@ export function buildStatusSnapshot(input: SnapshotInput): StatusSnapshot {
     baselineYears,
     statusYearIsLowQuality,
     nearestGoodYear: statusYearIsLowQuality
-      ? nearestGoodYear(input.rows, index, statusYear)
+      ? nearestGoodYear(input.rows, index, statusYear, threshold)
       : null,
   };
 }
@@ -300,6 +306,7 @@ export function nearestGoodYear(
   rows: StatRow[],
   index: IndexName,
   statusYear: number,
+  threshold = LOW_QUALITY_THRESHOLD,
 ): number | null {
   const byYear = new Map<number, StatRow[]>();
   for (const row of rows) {
@@ -315,7 +322,7 @@ export function nearestGoodYear(
         list.length > 0 &&
         list.every((r) => {
           const f = validFractionOf(r);
-          return f !== null && f >= LOW_QUALITY_THRESHOLD;
+          return f !== null && f >= threshold;
         }),
     )
     .map(([year]) => year);
@@ -332,7 +339,11 @@ export function nearestGoodYear(
 }
 
 /** Latest year in which no zone is flagged low quality. */
-export function latestGoodYear(rows: StatRow[], index: IndexName): number | null {
+export function latestGoodYear(
+  rows: StatRow[],
+  index: IndexName,
+  threshold = LOW_QUALITY_THRESHOLD,
+): number | null {
   const years = [...new Set(rows.filter((r) => r.index === index).map((r) => r.year))].sort(
     (a, b) => b - a,
   );
@@ -342,7 +353,7 @@ export function latestGoodYear(rows: StatRow[], index: IndexName): number | null
       list.length > 0 &&
       list.every((r) => {
         const f = validFractionOf(r);
-        return f !== null && f >= LOW_QUALITY_THRESHOLD;
+        return f !== null && f >= threshold;
       })
     ) {
       return year;
