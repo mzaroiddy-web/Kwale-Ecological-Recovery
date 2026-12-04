@@ -1,14 +1,11 @@
 /**
- * Fig. 1 — mean index per zone over time.
- *
- * Mined zones are drawn as lines with points. Reference forests are summarised
- * as a shaded min-max band plus a mean line, which keeps the figure readable
- * when several forests are available. The selected year is marked with a
- * vertical rule, and the selected zone is emphasised.
+ * Fig. 1 — mean index per zone over time (NDVI, SAVI, LST °C),
+ * or annual CHIRPS rainfall anomaly (%) when CHIRPS is selected.
  */
 
 import * as Plot from '@observablehq/plot';
 import { INDEX_DOMAIN } from '../config/palette';
+import type { ChirpsRow } from '../services/chirps';
 import type { IndexName } from '../services/IndexService';
 import type { ReferenceBandPoint, SeriesPoint } from '../state/selectors';
 import { needsDarkOutline } from '../utils/color';
@@ -18,6 +15,7 @@ export interface TrendsChartInput {
   index: IndexName;
   points: SeriesPoint[];
   band: ReferenceBandPoint[];
+  chirpsRows?: ChirpsRow[];
   selectedYear: number;
   selectedZoneId: string | null;
   width: number;
@@ -26,9 +24,89 @@ export interface TrendsChartInput {
 }
 
 const REFERENCE_BAND_COLOR = '#009E73';
+const FALLBACK_DOMAINS: Record<IndexName, [number, number]> = {
+  NDVI: [-0.1, 0.9],
+  SAVI: [-0.1, 1.0],
+  LST: [24, 42],
+  CHIRPS: [-35, 40],
+};
 
-export function trendsChart(input: TrendsChartInput): (SVGSVGElement | HTMLElement) {
+function domainFor(index: IndexName): [number, number] {
+  return (INDEX_DOMAIN as Partial<Record<IndexName, [number, number]>>)[index]
+    ?? FALLBACK_DOMAINS[index];
+}
+
+function formatValue(val: number | null, index: IndexName): string {
+  if (val === null || Number.isNaN(val)) return '—';
+  if (index === 'LST') return `${val.toFixed(1)} °C`;
+  if (index === 'CHIRPS') return `${val >= 0 ? '+' : ''}${val.toFixed(1)}%`;
+  return formatIndex(val);
+}
+
+function chirpsTrendsChart(input: TrendsChartInput): SVGSVGElement | HTMLElement {
+  const { chirpsRows = [], selectedYear, width } = input;
+  const domain = domainFor('CHIRPS');
+
+  return Plot.plot({
+    width,
+    height: Math.max(220, Math.min(300, width * 0.62)),
+    marginLeft: 48,
+    marginBottom: 32,
+    marginTop: 18,
+    marginRight: 12,
+    style: {
+      background: 'transparent',
+      color: '#1A1A1A',
+      fontFamily: 'IBM Plex Sans, system-ui, sans-serif',
+      fontSize: '11px',
+    },
+    x: {
+      label: 'Year',
+      interval: 1,
+      tickFormat: (d: number) => String(d),
+      labelAnchor: 'right',
+      labelOffset: 28,
+    },
+    y: {
+      label: 'CHIRPS Rainfall Anomaly (%)',
+      domain,
+      labelAnchor: 'top',
+      tickFormat: (d: number) => `${d > 0 ? '+' : ''}${d}%`,
+      grid: false,
+    },
+    marks: [
+      Plot.gridY({ stroke: '#D9D9D4', strokeOpacity: 1 }),
+      Plot.barY(chirpsRows, {
+        x: 'year',
+        y: 'anomalyPct',
+        fill: (d: ChirpsRow) => (d.anomalyPct >= 0 ? '#1D4ED8' : '#B45309'),
+        fillOpacity: (d: ChirpsRow) => (d.year === selectedYear ? 1 : 0.72),
+        title: (d: ChirpsRow) =>
+          `${d.year} (${d.regime})\nRainfall: ${d.rainfallMm.toFixed(0)} mm\nAnomaly: ${formatValue(d.anomalyPct, 'CHIRPS')}`,
+      }),
+      Plot.ruleY([0], { stroke: '#1A1A1A', strokeWidth: 1.25 }),
+      Plot.ruleX([selectedYear], { stroke: '#1F4E79', strokeWidth: 1.25 }),
+      Plot.text([{ year: selectedYear }], {
+        x: 'year',
+        frameAnchor: 'top',
+        dy: -6,
+        text: () => String(selectedYear),
+        fill: '#1F4E79',
+        fontFamily: 'IBM Plex Mono, monospace',
+        fontSize: 10,
+      }),
+    ],
+    ariaLabel: 'Fig. 1. Annual CHIRPS rainfall anomaly (%) over time.',
+  });
+}
+
+export function trendsChart(input: TrendsChartInput): SVGSVGElement | HTMLElement {
+  if (input.index === 'CHIRPS') {
+    return chirpsTrendsChart(input);
+  }
+
   const { index, points, band, selectedYear, selectedZoneId, width } = input;
+  const domain = domainFor(index);
   const minedPoints = points.filter((p) => p.type === 'mined');
   const referencePoints = points.filter((p) => p.type === 'reference');
 
@@ -69,9 +147,7 @@ export function trendsChart(input: TrendsChartInput): (SVGSVGElement | HTMLEleme
         })
       : null,
 
-    // Light zone colours (Okabe-Ito yellow) vanish as a thin line on paper, so
-    // they get a dark halo drawn underneath rather than a different colour:
-    // the palette has to stay colour-blind safe and match the printed figures.
+    // Dark halo under light zone colours so they remain visible on paper.
     Plot.line(
       minedPoints.filter((p) => needsDarkOutline(p.color)),
       {
@@ -102,7 +178,7 @@ export function trendsChart(input: TrendsChartInput): (SVGSVGElement | HTMLEleme
       r: 2.6,
       fillOpacity: (d: SeriesPoint) => emphasis(d.zoneId),
       title: (d: SeriesPoint) =>
-        `${d.zoneName}\n${d.year}: ${formatIndex(d.mean)}${d.lowQuality ? '\nlow data quality' : ''}`,
+        `${d.zoneName}\n${d.year}: ${formatValue(d.mean, index)}${d.lowQuality ? '\nlow data quality' : ''}`,
     }),
 
     // Low-quality years get a hollow ring so they are visible in print too.
@@ -125,13 +201,15 @@ export function trendsChart(input: TrendsChartInput): (SVGSVGElement | HTMLEleme
       fontSize: 10,
     }),
 
-    Plot.ruleY([INDEX_DOMAIN[index][0]], { stroke: '#1A1A1A', strokeWidth: 1 }),
+    Plot.ruleY([domain[0]], { stroke: '#1A1A1A', strokeWidth: 1 }),
   ];
+
+  const yLabel = index === 'LST' ? 'Mean LST (°C)' : `Mean ${index}`;
 
   return Plot.plot({
     width,
     height: Math.max(220, Math.min(300, width * 0.62)),
-    marginLeft: 44,
+    marginLeft: index === 'LST' ? 48 : 44,
     marginBottom: 32,
     marginTop: 18,
     marginRight: 12,
@@ -149,20 +227,39 @@ export function trendsChart(input: TrendsChartInput): (SVGSVGElement | HTMLEleme
       labelOffset: 28,
     },
     y: {
-      label: `Mean ${index}`,
-      domain: INDEX_DOMAIN[index],
+      label: yLabel,
+      domain,
       labelAnchor: 'top',
-      tickFormat: (d: number) => formatIndex(d),
+      tickFormat: (d: number) => formatValue(d, index),
       grid: false,
     },
     marks: marks.filter((mark): mark is Plot.Markish => mark !== null),
-    ariaLabel: `Fig. 1. Mean ${index} per zone over time.`,
+    ariaLabel: `Fig. 1. ${yLabel} per zone over time.`,
   });
 }
 
 /** Text alternative for screen readers; also useful in a caption. */
 export function trendsSummary(input: TrendsChartInput): string {
-  const { index, points, selectedYear } = input;
+  const { index, points, chirpsRows = [], selectedYear } = input;
+
+  if (index === 'CHIRPS') {
+    if (chirpsRows.length === 0) {
+      return 'Fig. 1 has no data: CHIRPS rainfall anomaly records have not loaded yet.';
+    }
+    const driest = chirpsRows.reduce((a, b) => (b.anomalyPct < a.anomalyPct ? b : a));
+    const wettest = chirpsRows.reduce((a, b) => (b.anomalyPct > a.anomalyPct ? b : a));
+    const atSelected = chirpsRows.find((r) => r.year === selectedYear);
+    return (
+      `Fig. 1. Annual CHIRPS rainfall anomaly (%). Driest year: ${driest.year} ` +
+      `(${formatValue(driest.anomalyPct, 'CHIRPS')}, ${driest.rainfallMm.toFixed(0)} mm). ` +
+      `Wettest year: ${wettest.year} (${formatValue(wettest.anomalyPct, 'CHIRPS')}, ` +
+      `${wettest.rainfallMm.toFixed(0)} mm)` +
+      (atSelected
+        ? `. Selected year ${selectedYear}: ${formatValue(atSelected.anomalyPct, 'CHIRPS')} (${atSelected.regime}).`
+        : '.')
+    );
+  }
+
   if (points.length === 0) {
     return `Fig. 1 has no data: no zone boundary is available yet, so no ${index} series can be drawn.`;
   }
@@ -174,6 +271,7 @@ export function trendsSummary(input: TrendsChartInput): string {
     byZone.set(point.zoneId, list);
   }
 
+  const isLst = index === 'LST';
   const parts: string[] = [];
   for (const [, series] of byZone) {
     const sorted = [...series].sort((a, b) => a.year - b.year);
@@ -181,13 +279,15 @@ export function trendsSummary(input: TrendsChartInput): string {
     if (withValues.length === 0) continue;
     const first = withValues[0];
     const last = withValues[withValues.length - 1];
-    const lowest = withValues.reduce((min, p) => ((p.mean ?? 1) < (min.mean ?? 1) ? p : min));
+    const extreme = isLst
+      ? withValues.reduce((max, p) => ((p.mean ?? -Infinity) > (max.mean ?? -Infinity) ? p : max))
+      : withValues.reduce((min, p) => ((p.mean ?? Infinity) < (min.mean ?? Infinity) ? p : min));
     const atSelected = sorted.find((p) => p.year === selectedYear);
     parts.push(
-      `${first.zoneName} (${first.type}): ${formatIndex(first.mean)} in ${first.year}, ` +
-        `lowest ${formatIndex(lowest.mean)} in ${lowest.year}, ` +
-        `${formatIndex(last.mean)} in ${last.year}` +
-        (atSelected ? `, ${formatIndex(atSelected.mean)} in the selected year ${selectedYear}` : ''),
+      `${first.zoneName} (${first.type}): ${formatValue(first.mean, index)} in ${first.year}, ` +
+        `${isLst ? 'warmest' : 'lowest'} ${formatValue(extreme.mean, index)} in ${extreme.year}, ` +
+        `${formatValue(last.mean, index)} in ${last.year}` +
+        (atSelected ? `, ${formatValue(atSelected.mean, index)} in the selected year ${selectedYear}` : ''),
     );
   }
 
