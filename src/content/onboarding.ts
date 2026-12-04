@@ -10,7 +10,7 @@
 import { STUDY } from '../config/app';
 
 /** Part of the localStorage key: kwale.onboarding.v<N>. */
-export const ONBOARDING_VERSION = 1;
+export const ONBOARDING_VERSION = 2;
 
 export const STORAGE_KEY = `kwale.onboarding.v${ONBOARDING_VERSION}`;
 
@@ -24,11 +24,11 @@ export interface WelcomePage {
 
 export const WELCOME_PAGES: WelcomePage[] = [
   {
-    title: 'Kwale Dune Recovery Monitor',
+    title: 'Kwale Ecological Recovery',
     paragraphs: [
-      'This app tracks how vegetation has recovered on the mineral sands dunes mined by ' +
+      'This app tracks vegetation and thermal recovery on the mineral sands dunes mined by ' +
         'Base Titanium in Kwale County, Kenya. It compares the mined areas with two nearby ' +
-        'natural forests, using satellite imagery from 2000 to today.',
+        'natural forests, using Landsat satellite imagery and CHIRPS rainfall records from 2000 to today.',
       `It supports a ${STUDY.institution} research study on post-mining ecological recovery, ` +
         `by ${STUDY.author}.`,
     ],
@@ -36,8 +36,10 @@ export const WELCOME_PAGES: WelcomePage[] = [
   {
     title: "What you're looking at",
     bullets: [
-      'NDVI and SAVI: two satellite measures of vegetation greenness, from about 0 (bare sand) ' +
+      'NDVI and SAVI: satellite measures of vegetation greenness, from about 0 (bare sand) ' +
         'to about 0.9 (dense forest). SAVI corrects for bright sandy soil, which suits the dunes.',
+      'LST (°C) and CHIRPS: Landsat Land Surface Temperature tracks surface cooling as canopy ' +
+        'returns, while CHIRPS annual rainfall anomalies provide drought and El Niño context.',
       'Each year shows the dry season (January–March), when rain has the least effect, as a ' +
         'median of all clear Landsat images (30 m pixels).',
       'Zones: 5 mined areas (Central Dune, South Dune, South Dune western block, Bumamani, ' +
@@ -48,7 +50,7 @@ export const WELCOME_PAGES: WelcomePage[] = [
     title: 'How to read it',
     bullets: [
       "Recovery vs forest: a mined zone's value divided by the forests' value in the same year. " +
-        '1.0 means forest-level greenness.',
+        '1.0 means forest-level greenness (or forest-level temperature for LST).',
       'Recovery vs own baseline: compared with the same zone before mining (2000–2012). The ' +
         'dunes were not forest before mining, so this is often the fairer test.',
       "Rehabilitation years marked 'inferred' are estimated from the imagery, not from company " +
@@ -70,7 +72,7 @@ export const WELCOME_LABELS = {
   takeTour: 'Take the tour',
   startExploring: 'Start exploring',
   close: 'Close',
-  dialogLabel: 'Welcome to the Kwale Dune Recovery Monitor',
+  dialogLabel: 'Welcome to Kwale Ecological Recovery',
   pageLabel: (current: number, total: number) => `Page ${current} of ${total}`,
 } as const;
 
@@ -91,14 +93,14 @@ export const TOUR_STEPS: TourStep[] = [
   {
     id: 'index',
     anchor: '[data-tour="index"]',
-    title: 'Index',
-    body: 'Switch between NDVI and SAVI.',
+    title: 'Parameter',
+    body: 'Switch between NDVI, SAVI, Land Surface Temperature (LST °C), and CHIRPS rainfall anomalies.',
   },
   {
     id: 'year',
     anchor: '[data-tour="year"]',
     title: 'Year',
-    body: 'Pick a year. Use the arrows or the slider; the map and charts follow.',
+    body: 'Pick a year. Use the arrows or the slider; the map, rainfall context and charts follow.',
   },
   {
     id: 'quality',
@@ -126,23 +128,39 @@ export const TOUR_STEPS: TourStep[] = [
     anchor: '[data-tour="map"]',
     title: 'Map',
     body:
-      'Green = more vegetation, brown = bare or sparse. Use Light / Imagery to change the ' +
-      'background, and click a zone for its values.',
+      'Colours follow the active parameter (green = denser vegetation; red = hotter bare sand). ' +
+      'Use Light / Imagery to change the basemap, and click a zone for its values.',
   },
   {
     id: 'tabs',
     anchor: '[data-tour="tabs"]',
     title: 'Trends, Recovery, Data',
     body:
-      'Trends shows greenness over time; Recovery shows the two recovery measures; Data lets ' +
-      'you download everything as CSV.',
+      'Trends shows trajectories over time; Recovery shows forest and baseline ratios; Data lets ' +
+      'you download the full table as CSV.',
+  },
+  {
+    id: 'forecast',
+    anchor: '[data-tour="forecast"]',
+    title: 'Forecast',
+    body:
+      'Explore 2027–2035 recovery projections and test drought or El Niño rainfall scenarios.',
+    optional: true,
+  },
+  {
+    id: 'report',
+    anchor: '[data-tour="report"]',
+    title: 'Report',
+    body:
+      'Build a printable status or before/after change report with vector maps and a .zip data package.',
+    optional: true,
   },
   {
     id: 'methods',
     anchor: '[data-tour="methods"]',
     title: 'Methods',
     body:
-      'Full details of the data, cloud masking and formulas are here. Reopen this guide ' +
+      'Full details of the sensors, cloud masking and formulas are here. Reopen this guide ' +
       'anytime with the Guide button.',
   },
 ];
