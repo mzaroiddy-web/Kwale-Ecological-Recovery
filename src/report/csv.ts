@@ -42,7 +42,7 @@ const STATUS_COLUMNS = [
 ];
 
 function round(value: number | null | undefined, places: number): number | null {
-  if (value === null || value === undefined || Number.isNaN(value)) return null;
+  if (value === null || value === undefined || !Number.isFinite(value)) return null;
   return Number(value.toFixed(places));
 }
 
@@ -76,10 +76,15 @@ export function statusCsvRows(snapshot: StatusSnapshot): CsvRow[] {
   }));
 }
 
+function authorLine(): string {
+  const suffix = STUDY.confirmed ? '' : ' [TO CONFIRM]';
+  return `author: ${STUDY.author} (${STUDY.institution})${suffix}`;
+}
+
 function headerLines(meta: MetaResponse | null, extra: string[]): string[] {
   return [
-    'Kwale Dune Recovery Monitor',
-    `author: ${STUDY.author} (${STUDY.institution}) [TO CONFIRM]`,
+    'Kwale Ecological Recovery',
+    authorLine(),
     ...extra,
     `data version: ${meta?.generatedAt ?? 'unknown'}`,
     `exported: ${new Date().toISOString()}`,
@@ -218,10 +223,11 @@ export function packageEntries(input: PackageInput): ZipEntry[] {
 
 function readmeText(input: PackageInput): string {
   const { snapshot, change, meta } = input;
+  const suffix = STUDY.confirmed ? '' : '  [TO CONFIRM]';
   const lines = [
-    'Kwale Dune Recovery Monitor — data package',
+    'Kwale Ecological Recovery — data package',
     '',
-    `Author: ${STUDY.author} (${STUDY.institution})  [TO CONFIRM]`,
+    `Author: ${STUDY.author} (${STUDY.institution})${suffix}`,
     `Data version (engine run): ${meta?.generatedAt ?? 'unknown'}`,
     `Exported: ${new Date().toISOString()}`,
     '',
@@ -245,17 +251,17 @@ function readmeText(input: PackageInput): string {
   }
 
   lines.push(
-    'series_all_years.csv — the full zonal series, every year and index.',
-    'meta.json — the engine run that produced these numbers: method, palette,',
+    'series_all_years.csv — the full zonal series for the selected parameter.',
+    'meta.json — the engine run that produced these numbers: method, palettes,',
     '  baseline window and inferred rehabilitation years.',
     '',
-    `Recovery classes: ${recoveryClassLegend()}`,
+    `Recovery classes (NDVI/SAVI): ${recoveryClassLegend()}`,
     RECOVERY_CLASS_NOTE,
     '',
-    'Index values are unitless. Statistics are computed at Landsat 30 m from',
-    'dry-season (January–March) median composites, with water masked and each',
-    'zone buffered 30 m inward. This app is independent and not affiliated with',
-    'Base Titanium.',
+    'NDVI and SAVI are unitless; LST is in degrees Celsius (°C). Statistics are',
+    'computed at Landsat 30 m from dry-season (January–March) median composites,',
+    'with water masked and each zone buffered 30 m inward. This app is independent',
+    'and not affiliated with Base Titanium.',
   );
 
   return lines.join('\n');
