@@ -2,7 +2,12 @@
  * Derived views of the state. Pure functions, so the components stay thin and
  * every panel reads the same numbers.
  */
-import { fitLinearSlope, projectZoneSeries, type ForecastResult, } from '../services/forecast';
+import {
+  fitLinearSlope,
+  getParamConfig,
+  projectZoneSeries,
+  type ForecastResult,
+} from '../services/forecast';
 import { LOW_QUALITY_THRESHOLD, MINING_START_YEAR } from '../config/app';
 import { ZONES, type ZoneConfig, type ZoneType } from '../config/zones';
 import type { StatRow } from '../services/IndexService';
@@ -122,16 +127,20 @@ export function statRow(rows: StatRow[], zoneId: string, year?: number): StatRow
 }
 
 /** True when the valid-pixel share falls below the quality threshold. */
-export function isLowQuality(row: StatRow | null | undefined): boolean {
+export function isLowQuality(
+  row: StatRow | null | undefined,
+  threshold = LOW_QUALITY_THRESHOLD,
+): boolean {
   if (!row) return false;
   const fraction = validFraction(row.validPixels, row.totalPixels);
-  return fraction !== null && fraction < LOW_QUALITY_THRESHOLD;
+  return fraction !== null && fraction < threshold;
 }
 
 export function lowQualityYears(state: AppState): number[] {
+  const threshold = state.meta?.lowQualityThreshold ?? LOW_QUALITY_THRESHOLD;
   const years = new Set<number>();
   for (const row of chartableRows(state)) {
-    if (isLowQuality(row)) years.add(row.year);
+    if (isLowQuality(row, threshold)) years.add(row.year);
   }
   return [...years].sort((a, b) => a - b);
 }
@@ -152,6 +161,7 @@ export interface SeriesPoint {
 }
 
 export function trendSeries(state: AppState): SeriesPoint[] {
+  const threshold = state.meta?.lowQualityThreshold ?? LOW_QUALITY_THRESHOLD;
   const zones = new Map(drawnZones(state).map((z) => [z.id, z]));
   return chartableRows(state)
     .map((row) => {
@@ -165,7 +175,7 @@ export function trendSeries(state: AppState): SeriesPoint[] {
         year: row.year,
         mean: row.mean,
         sd: row.sd,
-        lowQuality: isLowQuality(row),
+        lowQuality: isLowQuality(row, threshold),
       } satisfies SeriesPoint;
     })
     .filter((p): p is SeriesPoint => p !== null)
@@ -229,6 +239,7 @@ export function recoverySeries(state: AppState): RecoveryPoint[] {
   const mined = minedZones(state);
   if (mined.length === 0 || referenceZones(state).length === 0) return [];
 
+  const threshold = state.meta?.lowQualityThreshold ?? LOW_QUALITY_THRESHOLD;
   const rows = chartableRows(state);
   const refMeansByYear = new Map<number, Array<number | null>>();
   for (const year of state.years) {
@@ -244,7 +255,7 @@ export function recoverySeries(state: AppState): RecoveryPoint[] {
         color: zone.color,
         year: row.year,
         ratio: recoveryRatio(row.mean, refMeansByYear.get(row.year) ?? []),
-        lowQuality: isLowQuality(row),
+        lowQuality: isLowQuality(row, threshold),
       });
     }
   }
@@ -261,6 +272,7 @@ export function recoverySeries(state: AppState): RecoveryPoint[] {
 export function baselineSeries(state: AppState): RecoveryPoint[] {
   const means = state.meta?.baseline?.means ?? {};
   const index = state.index;
+  const threshold = state.meta?.lowQualityThreshold ?? LOW_QUALITY_THRESHOLD;
   const rows = chartableRows(state);
 
   const points: RecoveryPoint[] = [];
@@ -274,7 +286,7 @@ export function baselineSeries(state: AppState): RecoveryPoint[] {
         color: zone.color,
         year: row.year,
         ratio: row.mean === null ? null : row.mean / denominator,
-        lowQuality: isLowQuality(row),
+        lowQuality: isLowQuality(row, threshold),
       });
     }
   }
@@ -287,10 +299,20 @@ export function ratiosForYear(
   zoneId: string,
   year: number,
 ): { reference: number | null; baseline: number | null } {
+  const zone = minedZones(state).find((z) => z.id === zoneId);
+  if (!zone) return { reference: null, baseline: null };
+
+  const row = statRow(chartableRows(state), zoneId, year);
+  if (!row || row.mean === null) return { reference: null, baseline: null };
+
   const reference =
-    recoverySeries(state).find((p) => p.zoneId === zoneId && p.year === year)?.ratio ?? null;
-  const baseline =
-    baselineSeries(state).find((p) => p.zoneId === zoneId && p.year === year)?.ratio ?? null;
+    referenceZones(state).length > 0
+      ? recoveryRatio(row.mean, referenceMeansForYear(state, year))
+      : null;
+
+  const denominator = state.meta?.baseline?.means?.[zoneId]?.[state.index];
+  const baseline = denominator && denominator > 0 ? row.mean / denominator : null;
+
   return { reference, baseline };
 }
 
@@ -351,6 +373,7 @@ export interface DataTableRow {
 }
 
 export function dataTableRows(state: AppState): DataTableRow[] {
+  const threshold = state.meta?.lowQualityThreshold ?? LOW_QUALITY_THRESHOLD;
   const zones = new Map(drawnZones(state).map((z) => [z.id, z]));
   return chartableRows(state)
     .map((row) => {
@@ -369,7 +392,7 @@ export function dataTableRows(state: AppState): DataTableRow[] {
         totalPixels: row.totalPixels,
         validFraction: validFraction(row.validPixels, row.totalPixels),
         scenesUsed: scenes ? scenes.length : null,
-        lowQuality: isLowQuality(row),
+        lowQuality: isLowQuality(row, threshold),
       } satisfies DataTableRow;
     })
     .sort((a, b) => a.zoneName.localeCompare(b.zoneName) || a.year - b.year);
@@ -382,9 +405,12 @@ export function isBusy(state: AppState): boolean {
     state.geoStatus === 'loading' ||
     state.statsStatus === 'loading' ||
     state.seriesStatus === 'loading' ||
+    state.chirpsStatus === 'loading' ||
     state.compareStatsStatus === 'loading' ||
     state.tilePrimary.status === 'loading' ||
-    state.tileCompare.status === 'loading'
+    state.tileCompare.status === 'loading' ||
+    state.surfacePrimary.status === 'loading' ||
+    state.surfaceCompare.status === 'loading'
   );
 }
 
@@ -392,12 +418,13 @@ export function isBusy(state: AppState): boolean {
 export function firstError(state: AppState): string | null {
   return state.geoError ?? state.metaError ?? state.statsError ?? state.seriesError ?? null;
 }
+
 // ---------------------------------------------------------------------------
 // Forecast tab (2027–2035)
 // ---------------------------------------------------------------------------
 
-/** Kwale CHIRPS v2.0 seasonal rainfall anomalies (%) for climate sensitivity calibration. */
-const KWALE_CHIRPS_ANOMALY_PCT: Record<number, number> = {
+/** Fallback Kwale CHIRPS v2.0 rainfall anomalies (%) used if chirps.json is unavailable. */
+const FALLBACK_CHIRPS_ANOMALY_PCT: Record<number, number> = {
   2013: -1.84, 2014: 5.99, 2015: 18.89, 2016: -19.82, 2017: -12.90,
   2018: 34.56, 2019: 29.95, 2020: 14.29, 2021: -23.50, 2022: -29.49,
   2023: 25.81, 2024: 12.90, 2025: -9.22, 2026: 2.30,
@@ -442,9 +469,20 @@ export interface ForecastViewModel {
   parityRows: ForecastParityRow[];
 }
 
+function lastNonNull(values: Array<number | null>): number | null {
+  for (let i = values.length - 1; i >= 0; i -= 1) {
+    const v = values[i];
+    if (v !== null && Number.isFinite(v)) return v;
+  }
+  return null;
+}
+
 function classifyParityStatus(
   p90: string,
 ): Pick<ForecastParityRow, 'status' | 'statusLabel'> {
+  if (p90.startsWith('N/A')) {
+    return { status: 'moderate', statusLabel: 'Climate Driver' };
+  }
   if (p90.startsWith('Achieved') || (Number(p90) && Number(p90) <= 2030)) {
     return { status: 'on-track', statusLabel: 'On Track' };
   }
@@ -454,6 +492,20 @@ function classifyParityStatus(
   return { status: 'moderate', statusLabel: 'Monitoring' };
 }
 
+function chirpsAnomalyLookup(state: AppState): Map<number, number> {
+  const map = new Map<number, number>();
+  if (state.chirpsRows.length > 0) {
+    for (const row of state.chirpsRows) {
+      if (Number.isFinite(row.anomalyPct)) map.set(row.year, row.anomalyPct);
+    }
+    return map;
+  }
+  for (const [yr, pct] of Object.entries(FALLBACK_CHIRPS_ANOMALY_PCT)) {
+    map.set(Number(yr), pct);
+  }
+  return map;
+}
+
 export function forecastViewModel(
   state: AppState,
   opts: ForecastOptions,
@@ -461,26 +513,79 @@ export function forecastViewModel(
   const rows = chartableRows(state);
   const mined = minedZones(state);
   const histYears = [...state.years].sort((a, b) => a - b);
-  if (histYears.length === 0 || mined.length === 0) return null;
+  if (histYears.length === 0) return null;
+
+  const index = state.index;
+  const isLst = index === 'LST';
+  const isChirps = index === 'CHIRPS';
+  const cfg = getParamConfig(index);
+  const chirpsLookup = chirpsAnomalyLookup(state);
+
+  if (isChirps) {
+    const chirpsYears =
+      state.chirpsRows.length > 0
+        ? [...state.chirpsRows].map((r) => r.year).sort((a, b) => a - b)
+        : histYears;
+    const chirpsVals = chirpsYears.map((yr) => chirpsLookup.get(yr) ?? null);
+    const forecast = projectZoneSeries(
+      chirpsYears,
+      chirpsVals,
+      cfg.defaultBenchmark,
+      'CHIRPS',
+      opts.horizonYear,
+      opts.chirpsScenario,
+      0.25,
+    );
+    const lastObserved = lastNonNull(chirpsVals);
+    const projectedHorizon = forecast.points[forecast.points.length - 1]?.value ?? null;
+    const lastHistYear = chirpsYears[chirpsYears.length - 1];
+
+    return {
+      index,
+      isLst: false,
+      horizonYear: opts.horizonYear,
+      chirpsScenario: opts.chirpsScenario,
+      lastHistYear,
+      benchmark: cfg.defaultBenchmark,
+      focusZoneId: '__REHAB_MEAN__',
+      focusZoneName: 'Kwale Study Area Rainfall Anomaly',
+      observed: chirpsYears.map((year, i) => ({ year, value: chirpsVals[i] })),
+      forecast,
+      lastObserved,
+      projectedHorizon,
+      availableZones: [],
+      parityRows: [
+        {
+          zoneId: '__REHAB_MEAN__',
+          zoneName: 'Kwale Study Area (CHIRPS v2.0)',
+          color: '#01665E',
+          isCohort: true,
+          lastObserved,
+          projectedHorizon,
+          annualRate: forecast.annualRate,
+          parity90: forecast.parity90,
+          parity100: forecast.parity100,
+          ...classifyParityStatus(forecast.parity90),
+        },
+      ],
+    };
+  }
+
+  if (mined.length === 0) return null;
 
   const lastHistYear = histYears[histYears.length - 1];
-  const isLst = String(state.index).toUpperCase() === 'LST';
 
   // 1. Reference forest benchmark across all available epochs
   const refBand = referenceBand(state);
   const benchmark =
     refBand.length > 0
       ? refBand.reduce((sum, p) => sum + p.mean, 0) / refBand.length
-      : isLst
-        ? 31.49
-        : String(state.index).toUpperCase() === 'SAVI'
-          ? 0.539
-          : 0.833;
+      : cfg.defaultBenchmark;
 
   // 2. Calibrate CHIRPS rainfall sensitivity (beta) against current index series
   const chirpsPts: [number, number][] = [];
   for (const row of rows) {
-    const anom = KWALE_CHIRPS_ANOMALY_PCT[row.year];
+    const anom = chirpsLookup.get(row.year);
     if (anom !== undefined && row.mean !== null) {
       chirpsPts.push([anom, row.mean]);
     }
@@ -503,7 +608,7 @@ export function forecastViewModel(
     histYears,
     cohortHistVals,
     benchmark,
-    isLst,
+    index,
     opts.horizonYear,
     opts.chirpsScenario,
     chirpsBeta,
@@ -518,7 +623,7 @@ export function forecastViewModel(
       histYears,
       histVals,
       benchmark,
-      isLst,
+      index,
       opts.horizonYear,
       opts.chirpsScenario,
       chirpsBeta,
@@ -526,7 +631,7 @@ export function forecastViewModel(
     return {
       zone,
       histVals,
-      lastObserved: histVals[histVals.length - 1] ?? null,
+      lastObserved: lastNonNull(histVals),
       projectedHorizon: proj.points[proj.points.length - 1]?.value ?? null,
       proj,
     };
@@ -543,14 +648,17 @@ export function forecastViewModel(
   const focusHistVals = focusMatch ? focusMatch.histVals : cohortHistVals;
   const focusForecast = focusMatch ? focusMatch.proj : cohortForecast;
 
+  const cohortLastObs = lastNonNull(cohortHistVals);
+  const cohortProjected = cohortForecast.points[cohortForecast.points.length - 1]?.value ?? null;
+
   const parityRows: ForecastParityRow[] = [
     {
       zoneId: '__REHAB_MEAN__',
       zoneName: 'Rehabilitated Dunes Mean (Cohort)',
       color: '#1A664D',
       isCohort: true,
-      lastObserved: cohortHistVals[cohortHistVals.length - 1] ?? null,
-      projectedHorizon: cohortForecast.points[cohortForecast.points.length - 1]?.value ?? null,
+      lastObserved: cohortLastObs,
+      projectedHorizon: cohortProjected,
       annualRate: cohortForecast.annualRate,
       parity90: cohortForecast.parity90,
       parity100: cohortForecast.parity100,
@@ -571,7 +679,7 @@ export function forecastViewModel(
   ];
 
   return {
-    index: state.index,
+    index,
     isLst,
     horizonYear: opts.horizonYear,
     chirpsScenario: opts.chirpsScenario,
@@ -581,7 +689,7 @@ export function forecastViewModel(
     focusZoneName,
     observed: histYears.map((year, i) => ({ year, value: focusHistVals[i] })),
     forecast: focusForecast,
-    lastObserved: focusHistVals[focusHistVals.length - 1] ?? null,
+    lastObserved: lastNonNull(focusHistVals),
     projectedHorizon: focusForecast.points[focusForecast.points.length - 1]?.value ?? null,
     availableZones: mined.map((z) => ({ id: z.id, name: z.name })),
     parityRows,
