@@ -504,6 +504,318 @@
     "contextScaleM": 60,
     "detailScaleM": 30,
     "sizeKb": 853.9
+   },
+   "NDVI:2000": {
+    "polygons": 1836,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 819.4
+   },
+   "SAVI:2000": {
+    "polygons": 1144,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 576.1
+   },
+   "NDVI:2001": {
+    "polygons": 3262,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 1544.4
+   },
+   "SAVI:2001": {
+    "polygons": 1549,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 948.2
+   },
+   "NDVI:2002": {
+    "polygons": 2811,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 1151.4
+   },
+   "SAVI:2002": {
+    "polygons": 1625,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 852.3
+   },
+   "NDVI:2003": {
+    "polygons": 3241,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 1696.4
+   },
+   "SAVI:2003": {
+    "polygons": 1533,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 1038.2
+   },
+   "NDVI:2004": {
+    "polygons": 3233,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 1448.3
+   },
+   "SAVI:2004": {
+    "polygons": 1762,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 948.4
+   },
+   "NDVI:2005": {
+    "polygons": 2788,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 1549.3
+   },
+   "SAVI:2005": {
+    "polygons": 1563,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 934.6
+   },
+   "NDVI:2006": {
+    "polygons": 3525,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 1728.9
+   },
+   "SAVI:2006": {
+    "polygons": 1731,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 989.7
+   },
+   "NDVI:2007": {
+    "polygons": 2844,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 1349.8
+   },
+   "SAVI:2007": {
+    "polygons": 1500,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 836.1
+   },
+   "NDVI:2008": {
+    "polygons": 2371,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 1013.7
+   },
+   "SAVI:2008": {
+    "polygons": 1212,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 613.5
+   },
+   "NDVI:2009": {
+    "polygons": 2865,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 1269.2
+   },
+   "SAVI:2009": {
+    "polygons": 1439,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 792.1
+   },
+   "NDVI:2010": {
+    "polygons": 2319,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 1172.0
+   },
+   "SAVI:2010": {
+    "polygons": 1171,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 656.5
+   },
+   "NDVI:2011": {
+    "polygons": 3572,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 1859.6
+   },
+   "SAVI:2011": {
+    "polygons": 1431,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 885.0
+   },
+   "NDVI:2012": {
+    "polygons": 2056,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 889.8
+   },
+   "SAVI:2012": {
+    "polygons": 985,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 547.3
+   },
+   "NDVI:2013": {
+    "polygons": 3665,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 1559.7
+   },
+   "SAVI:2013": {
+    "polygons": 1683,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 955.4
+   },
+   "NDVI:2014": {
+    "polygons": 4012,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 1941.7
+   },
+   "SAVI:2014": {
+    "polygons": 2111,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 1299.9
+   },
+   "NDVI:2015": {
+    "polygons": 3260,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 1721.3
+   },
+   "SAVI:2015": {
+    "polygons": 1669,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 1000.0
+   },
+   "NDVI:2016": {
+    "polygons": 4258,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 2036.2
+   },
+   "SAVI:2016": {
+    "polygons": 2038,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 1238.1
+   },
+   "NDVI:2017": {
+    "polygons": 3597,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 1882.7
+   },
+   "SAVI:2017": {
+    "polygons": 1385,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 855.8
+   },
+   "NDVI:2018": {
+    "polygons": 3556,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 1848.8
+   },
+   "SAVI:2018": {
+    "polygons": 1907,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 1233.6
+   },
+   "NDVI:2019": {
+    "polygons": 4171,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 1896.0
+   },
+   "SAVI:2019": {
+    "polygons": 2363,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 1393.9
+   },
+   "NDVI:2020": {
+    "polygons": 3342,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 1651.5
+   },
+   "SAVI:2020": {
+    "polygons": 2309,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 1312.6
+   },
+   "NDVI:2021": {
+    "polygons": 3778,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 1839.9
+   },
+   "SAVI:2021": {
+    "polygons": 2038,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 1299.1
+   },
+   "NDVI:2022": {
+    "polygons": 3689,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 1855.4
+   },
+   "SAVI:2022": {
+    "polygons": 1875,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 1151.9
+   },
+   "NDVI:2023": {
+    "polygons": 3226,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 1757.8
+   },
+   "SAVI:2023": {
+    "polygons": 1625,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 1012.4
+   },
+   "NDVI:2024": {
+    "polygons": 3316,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 1637.3
+   },
+   "SAVI:2024": {
+    "polygons": 2062,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 1215.8
+   },
+   "NDVI:2025": {
+    "polygons": 3871,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 1860.9
+   },
+   "SAVI:2025": {
+    "polygons": 2162,
+    "contextScaleM": 60,
+    "detailScaleM": 30,
+    "sizeKb": 1254.1
    }
   },
   "minPolygonPixels": 2,
@@ -549,5 +861,5 @@
    }
   }
  },
- "generatedAt": "2026-12-04T21:37:28+00:00"
+ "generatedAt": "2026-12-05T08:18:47+00:00"
 }
